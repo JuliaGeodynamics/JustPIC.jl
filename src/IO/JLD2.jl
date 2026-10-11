@@ -28,6 +28,8 @@ Passing `fname` writes to that path instead.
 - `t`: simulation time, stored as `"time"`.
 - `dt`: timestep size, stored as `"timestep"`.
 - `particle_args`: tuple of extra particle-carried fields.
+- `topology`: `HaloArrays.Topology` of the run; with `me`, its process grid is
+  recorded for the restart check in [`load_checkpoint`](@ref).
 
 Additional keyword arguments are stored under their own names.
 
@@ -70,6 +72,7 @@ function _write_checkpoint(
         t = nothing,
         dt = nothing,
         particle_args = nothing,
+        topology = nothing,
         kwargs...,
     )
     for key in keys(kwargs)
@@ -80,7 +83,7 @@ function _write_checkpoint(
     args = Dict{Symbol, Any}(
         :checkpoint_schema => checkpoint_schema_version(),
         :justpic_version => string(pkgversion(@__MODULE__)),
-        :partition => _checkpoint_partition(me),
+        :partition => _checkpoint_partition(me, topology),
         :particles => _checkpoint_value(particles),
         :phases => _checkpoint_value(phases),
         :phase_ratios => _checkpoint_value(phase_ratios),
@@ -132,23 +135,20 @@ function _checkpoint_value(x)
     )
 end
 
-function _checkpoint_partition(me)
+function _checkpoint_partition(me, topology)
     isnothing(me) && return nothing
-    ImplicitGlobalGrid.grid_is_initialized() ||
-        return (; rank = me, nprocs = nothing, dims = nothing, coords = nothing, nxyz_g = nothing)
-    gg = ImplicitGlobalGrid.get_global_grid()
+    isnothing(topology) && return (; rank = me, nprocs = nothing, dims = nothing, coords = nothing)
     return (;
         rank = me,
-        nprocs = gg.nprocs,
-        dims = Tuple(gg.dims),
-        coords = Tuple(gg.coords),
-        nxyz_g = Tuple(gg.nxyz_g),
+        nprocs = prod(topology.dims),
+        dims = topology.dims,
+        coords = topology.coords,
     )
 end
 
 """
     load_checkpoint(fname::AbstractString)
-    load_checkpoint(dst, me::Integer)
+    load_checkpoint(dst, me::Integer; topology=nothing)
 
 Read a checkpoint written by [`checkpointing_particles`](@ref) and return a
 `Dict{String, Any}` with the same keys that `JLD2.load` returns. Stored arrays
@@ -163,9 +163,9 @@ The second form reads the rank-local file of rank `me` in `dst`.
 - Checkpoints without schema metadata (written before schema versioning) load
   with a warning, without compatibility checks.
 - The rank-local form checks that the file was written by rank `me`. When
-  `ImplicitGlobalGrid` is initialized and the file records a topology, the
-  number of ranks, the process grid, the rank's Cartesian coordinates and the
-  global grid size must match the current ones.
+  `topology` (a `HaloArrays.Topology`) is given and the file records one, the
+  number of ranks, the process grid and the rank's Cartesian coordinates must
+  match the current ones.
 """
 function load_checkpoint(fname::AbstractString)
     isfile(fname) || throw(ArgumentError("checkpoint file `$fname` does not exist"))
@@ -186,7 +186,7 @@ function load_checkpoint(fname::AbstractString)
     return data
 end
 
-function load_checkpoint(dst, me::Integer)
+function load_checkpoint(dst, me::Integer; topology = nothing)
     fname = checkpoint_name(dst, me)
     data = load_checkpoint(fname)
     haskey(data, "checkpoint_schema") || return data
@@ -196,13 +196,13 @@ function load_checkpoint(dst, me::Integer)
         throw(ArgumentError("checkpoint `$fname` was not written as a rank-local checkpoint"))
     stored.rank == me ||
         throw(ArgumentError("checkpoint `$fname` was written by rank $(stored.rank), not rank $me"))
-    if ImplicitGlobalGrid.grid_is_initialized() && !isnothing(stored.nprocs)
-        current = _checkpoint_partition(me)
-        topology(p) = (; p.nprocs, p.dims, p.coords, p.nxyz_g)
-        topology(stored) == topology(current) || throw(
+    if !isnothing(topology) && !isnothing(stored.nprocs)
+        current = _checkpoint_partition(me, topology)
+        layout(p) = (; p.nprocs, p.dims, p.coords)
+        layout(stored) == layout(current) || throw(
             ArgumentError(
-                "checkpoint `$fname` was written with MPI topology $(topology(stored)), " *
-                    "but the current topology is $(topology(current))"
+                "checkpoint `$fname` was written with MPI topology $(layout(stored)), " *
+                    "but the current topology is $(layout(current))"
             )
         )
     end

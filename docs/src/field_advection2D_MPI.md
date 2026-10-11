@@ -18,10 +18,10 @@ and we define the usual analytical flow solution
 vx_stream(x, y) =  250 * sin(π*x) * cos(π*y)
 vy_stream(x, y) = -250 * cos(π*x) * sin(π*y)
 ```
-This time, we also need to load MPI.jl and ImplicitGlobalGrid.jl to handle MPI communication between CPU ranks.
+This time, we also need to load MPI.jl and HaloArrays.jl to handle MPI communication between ranks.
 
 ```julia
-using ImplicitGlobalGrid
+using HaloArrays: HaloArrays
 using MPI: MPI
 ```
 
@@ -33,31 +33,35 @@ nx = ny = n-1   # number of cells in x and y
 Lx = Ly = 1.0   # domain size
 ```
 
-Initialize the global grid:
+Create the MPI topology and the grids that describe the arrays on each rank:
 ```julia
-me, dims, = init_global_grid(
-    n-1, n-1, 1;
-    periodx=1,
-    periody=1,
-    init_MPI=MPI.Initialized() ? false : true,
-)
-dxi = dx, dy = Lx /(nx_g()-1), Ly / (ny_g()-1)
+MPI.Initialized() || MPI.Init()
+topo  = HaloArrays.topology((0, 0); periods = (true, true))
+me, dims = topo.rank, topo.dims
+gbase = HaloArrays.grid(topo, (nx, ny); origin_on_vertex = true)
+fbase = HaloArrays.field(zeros(nx, ny))
+dxi = dx, dy = Lx / (HaloArrays.nglobal(gbase, fbase, 1) - 1), Ly / (HaloArrays.nglobal(gbase, fbase, 2) - 1)
+# nodal arrays are one node larger than the base grid: 3 shared lines, origin shifted by -dx/2
+gnode = HaloArrays.grid(topo, (n, n); origin = (-dx / 2, -dy / 2), origin_on_vertex = true)
+fnode = HaloArrays.field(zeros(n, n); overlaps = (3, 3))
+# particle cell arrays: one ghost cell per side, 4 shared lines
+halo = HaloArrays.grid(topo, (nx + 2, ny + 2))
 ```
 and the arrays local to each MPI rank
 
 ```julia
 # nodal vertices
 xvi = xv, yv = let
-    dummy = zeros(n, n) 
-    xv  = TA(backend)([x_g(i, dx, dummy) for i in axes(dummy, 1)])
-    yv  = TA(backend)([y_g(i, dx, dummy) for i in axes(dummy, 2)])
+    dummy = zeros(n, n)
+    xv  = TA(backend)([HaloArrays.x_g(i, dx, gnode, fnode) for i in axes(dummy, 1)])
+    yv  = TA(backend)([HaloArrays.y_g(i, dy, gnode, fnode) for i in axes(dummy, 2)])
     xv, yv
 end
 # nodal centers
 xci = xc, yc = let
-    dummy = zeros(nx, ny) 
-    xc  = TA(backend)([x_g(i, dx, dummy) for i in axes(dummy, 1)])
-    yc  = TA(backend)([y_g(i, dx, dummy) for i in axes(dummy, 2)])
+    dummy = zeros(nx, ny)
+    xc  = TA(backend)([HaloArrays.x_g(i, dx, gbase, fbase) for i in axes(dummy, 1)])
+    yc  = TA(backend)([HaloArrays.y_g(i, dy, gbase, fbase) for i in axes(dummy, 2)])
     xc, yc
 end
 # staggered grid for the velocity components
@@ -114,13 +118,13 @@ for it in 1:niter
     # advect particles
     advection!(particles, RungeKutta2(), V, dt)
     # exchange MPI halos before shuffling particles between parent cells
-    update_cell_halo!(particles.coords..., particle_args..., particles.index)
+    update_cell_halo!(halo, particles.coords..., particle_args..., particles.index)
     # move particles in memory
     move_particles!(particles, particle_args)
     # inject particles if needed
     inject_particles!(particles, (pT, ))
     # refresh halos again so reinjected particles are visible across ranks
-    update_cell_halo!(particles.coords..., particle_args..., particles.index)
+    update_cell_halo!(halo, particles.coords..., particle_args..., particles.index)
     # interpolate particles to the grid
     particle2grid!(T, pT, particles)
 end
@@ -133,8 +137,8 @@ For periodic MPI runs, there are two separate mechanisms working together:
 - `init_particles` extends the particle vertex and center grids with periodic
   ghost nodes.
 - `update_cell_halo!` exchanges the overlapping `CellArray` halos between MPI
-  ranks, including across periodic rank boundaries configured by
-  `init_global_grid`. You can pass all coordinate, index, and per-particle
+  ranks, including across periodic rank boundaries configured by the
+  `HaloArrays` topology. You can pass all coordinate, index, and per-particle
   field `CellArray`s in one call.
 
 The usual pattern is:
@@ -150,10 +154,10 @@ In code:
 
 ```julia
 advection!(particles, RungeKutta2(), V, dt)
-update_cell_halo!(particles.coords..., particle_args..., particles.index)
+update_cell_halo!(halo, particles.coords..., particle_args..., particles.index)
 move_particles!(particles, particle_args)
 inject_particles!(particles, (pT,))
-update_cell_halo!(particles.coords..., particle_args..., particles.index)
+update_cell_halo!(halo, particles.coords..., particle_args..., particles.index)
 particle2grid!(T, pT, particles)
 ```
 

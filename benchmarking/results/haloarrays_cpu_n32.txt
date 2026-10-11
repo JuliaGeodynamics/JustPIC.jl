@@ -1,0 +1,12 @@
+RESULT,haloarrays,CPU,np=1,halo_coords_index_T,min=5.512000e-04,median=1.077400e-03,mean=2.334380e-03
+RESULT,haloarrays,CPU,np=1,halo_index,min=1.055000e-04,median=1.541500e-04,mean=1.561580e-04
+RESULT,haloarrays,CPU,np=1,step_advect_halo_move_p2g,min=1.480477e-01,median=1.566835e-01,mean=1.575273e-01
+RESULT,haloarrays,CPU,np=1,nparticles_after=698919
+RESULT,haloarrays,CPU,np=2,halo_coords_index_T,min=1.626300e-03,median=2.124350e-03,mean=6.397320e-03
+RESULT,haloarrays,CPU,np=2,halo_index,min=2.301000e-04,median=2.390000e-04,mean=3.500840e-04
+RESULT,haloarrays,CPU,np=2,step_advect_halo_move_p2g,min=1.396458e-01,median=1.437511e-01,mean=1.474014e-01
+RESULT,haloarrays,CPU,np=2,nparticles_after=1448150
+RESULT,haloarrays,CPU,np=4,halo_coords_index_T,min=4.551300e-03,median=6.223200e-03,mean=2.510801e-02
+RESULT,haloarrays,CPU,np=4,halo_index,min=5.646000e-04,median=6.355500e-04,mean=6.443840e-04
+RESULT,haloarrays,CPU,np=4,step_advect_halo_move_p2g,min=2.478852e-01,median=3.088553e-01,mean=3.665288e-01
+RESULT,haloarrays,CPU,np=4,nparticles_after=2962262

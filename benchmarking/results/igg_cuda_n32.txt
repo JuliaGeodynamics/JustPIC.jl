@@ -1,0 +1,4 @@
+RESULT,igg,CUDA,np=1,halo_coords_index_T,min=5.496700e-03,median=6.174100e-03,mean=7.788034e-03
+RESULT,igg,CUDA,np=1,halo_index,min=1.086500e-03,median=1.181100e-03,mean=1.390140e-03
+RESULT,igg,CUDA,np=1,step_advect_halo_move_p2g,min=2.960000e-02,median=3.153465e-02,mean=3.159393e-02
+RESULT,igg,CUDA,np=1,nparticles_after=698811

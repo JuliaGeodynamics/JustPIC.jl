@@ -93,17 +93,17 @@ reads its own file with `load_checkpoint(dst, me)`.
 
 Every checkpoint records a schema version (`"checkpoint_schema"`), the JustPIC
 version that wrote it (`"justpic_version"`) and, for rank-local files, the MPI
-partition (`"partition"`: rank, number of ranks, process grid, Cartesian
-coordinates and global grid size). `load_checkpoint` enforces the following:
+partition (`"partition"`: rank, number of ranks, process grid and Cartesian
+coordinates; the last three need the `topology` keyword). `load_checkpoint` enforces the following:
 
 - A checkpoint with a newer schema version than the running JustPIC supports is
   rejected with an error.
 - A checkpoint without a schema version, written by JustPIC 0.7 or earlier,
   loads with a warning and without further checks.
 - A rank-local checkpoint must have been written by the same rank. When
-  ImplicitGlobalGrid is initialized, the number of ranks, process grid,
-  Cartesian coordinates and global grid size must match the ones recorded in
-  the file: restarting on a different decomposition is not supported.
+  a `HaloArrays.Topology` is passed as `topology`, the number of ranks, process
+  grid and Cartesian coordinates must match the ones recorded in the file:
+  restarting on a different decomposition is not supported.
 
 Checkpoints remain plain JLD2 files, so `JLD2.load` still reads them without
 these checks.

@@ -7,7 +7,7 @@ authors = ["Albert De Montserrat <albertdemontserratnavarro@eaps.ethz.ch>"]
 CellArrays = "d35fcfd7-7af4-4c67-b1aa-d78070614af4"
 CellArraysIndexing = "6597d73a-e7d2-484e-9044-f54e6a6a1966"
 GridGeometryUtils = "6f784e4f-3d6e-439e-b87e-1b67132dd330"
-ImplicitGlobalGrid = "4d7a3746-15be-11ea-1130-334b0c4f5fa0"
+HaloArrays = "8e9f1a5b-1c2d-4a3e-9f6b-2d7c8e4a9b1f"
 JLD2 = "033835bb-8acc-5ee8-8aae-3f567f8a3819"
 KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
@@ -21,6 +21,9 @@ AMDGPU = "21141c5a-9bdb-4563-92ae-f87d6854732e"
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 Metal = "dde4c033-4e86-420c-a63e-0dd931031962"
 
+[sources]
+HaloArrays = {path = "../HaloArrays.jl"}
+
 [extensions]
 JustPICAMDGPUExt = "AMDGPU"
 JustPICCUDAExt = "CUDA"
@@ -32,7 +35,7 @@ CUDA = "5, 6"
 CellArrays = "0.3"
 CellArraysIndexing = "0.2.1"
 GridGeometryUtils = "0.3.1"
-ImplicitGlobalGrid = "0.16, 0.17"
+HaloArrays = "0.1"
 JLD2 = "0.5, 0.6"
 KernelAbstractions = "0.9"
 LinearAlgebra = "1.10, 1.11, 1.12, 1.13"

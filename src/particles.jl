@@ -143,6 +143,22 @@ function MarkerChain(coords, index::CPUCellArray, cell_vertices, min_xcell, max_
 end
 
 """
+    SurfaceHalo
+
+MPI exchange context of a [`MarkerSurface`](@ref), built by [`surface_halo`](@ref).
+It holds the 3D rank topology, the x/y plane grids for nodal and cell-centered
+surface arrays, the z-column communicator and the number of lines neighbouring
+ranks share in x and y for nodal arrays.
+"""
+struct SurfaceHalo
+    topology::HaloArrays.Topology{3}
+    nodal::HaloArrays.Grid{2}
+    cell::HaloArrays.Grid{2}
+    zcomm::MPI.Comm
+    overlaps::NTuple{2, Int}
+end
+
+"""
     MarkerSurface{Backend, T2, TV, TB, TW} <: AbstractParticles
 
 A 3D free surface tracker using a structured marker grid.
@@ -162,6 +178,7 @@ The surface is represented as a 2D grid of topography values (z-heights) at corn
 - `smoothing_cell_topo::TW` — persistent cell-centered smoothing workspace
 - `smoothing_steep::TB` — persistent steep-cell mask
 - `z_ownership::TW` — persistent z-column ownership weights
+- `halo::Union{Nothing, SurfaceHalo}` — MPI exchange context, `nothing` in serial runs
 """
 struct MarkerSurface{Backend, T2, TV, TB, TW} <: AbstractParticles
     topo::T2             # topography at grid vertices (nx+1) x (ny+1)
@@ -177,6 +194,7 @@ struct MarkerSurface{Backend, T2, TV, TB, TW} <: AbstractParticles
     smoothing_cell_topo::TW
     smoothing_steep::TB
     z_ownership::TW
+    halo::Union{Nothing, SurfaceHalo}
 
     function MarkerSurface(
             ::Type{B},
@@ -184,6 +202,7 @@ struct MarkerSurface{Backend, T2, TV, TB, TW} <: AbstractParticles
             vx, vy, vz,
             xv, yv,
             periodic_1, periodic_2,
+            halo = nothing,
         ) where {B}
         nx1, ny1 = size(topo)
         advection_valid = similar(topo, Bool)
@@ -198,7 +217,7 @@ struct MarkerSurface{Backend, T2, TV, TB, TW} <: AbstractParticles
             B,
             topo, topo0, vx, vy, vz, xv, yv,
             periodic_1, periodic_2,
-            advection_valid, smoothing_cell_topo, smoothing_steep, z_ownership,
+            advection_valid, smoothing_cell_topo, smoothing_steep, z_ownership, halo,
         )
     end
 
@@ -209,6 +228,7 @@ struct MarkerSurface{Backend, T2, TV, TB, TW} <: AbstractParticles
             xv, yv,
             periodic_1, periodic_2,
             advection_valid, smoothing_cell_topo, smoothing_steep, z_ownership,
+            halo,
         ) where {B}
         return new{
             B, typeof(topo), typeof(xv), typeof(advection_valid),
@@ -216,7 +236,7 @@ struct MarkerSurface{Backend, T2, TV, TB, TW} <: AbstractParticles
         }(
             topo, topo0, vx, vy, vz, xv, yv,
             periodic_1, periodic_2,
-            advection_valid, smoothing_cell_topo, smoothing_steep, z_ownership,
+            advection_valid, smoothing_cell_topo, smoothing_steep, z_ownership, halo,
         )
     end
 end

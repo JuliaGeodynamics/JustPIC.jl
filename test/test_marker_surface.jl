@@ -9,7 +9,7 @@ elseif BACKEND_NAME == "Metal"
 end
 
 using JustPIC, CellArrays, Test, LinearAlgebra
-using ImplicitGlobalGrid
+using MPI, HaloArrays
 import KernelAbstractions: CPU
 
 const backend = @static if BACKEND_NAME == "AMDGPU"
@@ -881,10 +881,12 @@ end
     end
 end
 
-@testset "MarkerSurface — ImplicitGlobalGrid (single-rank periodic)" begin
+@testset "MarkerSurface — HaloArrays (single-rank periodic)" begin
     nx, ny, nz = 8, 8, 8
-    init_global_grid(nx, ny, nz; periodx = 1, periody = 1, quiet = true)
-    try
+    MPI.Initialized() || MPI.Init()
+    topo = HaloArrays.topology((1, 1, 1); periods = (true, true, false))
+    halo = surface_halo(topo, (nx + 1, ny + 1))
+    begin
 
         xv, yv, zv = make_grid(; nx = nx, ny = ny, nz = nz)
         nx1, ny1 = nx + 1, ny + 1
@@ -895,7 +897,7 @@ end
         ol = 3
 
         @testset "Halo exchange (periodic self-copy)" begin
-            surf = init_marker_surface(backend, xv, yv, zero(FT))
+            surf = init_marker_surface(backend, xv, yv, zero(FT); halo)
             A = rand(FT, nx1, ny1)  # seams deliberately inconsistent
             set_topo_from_array!(surf, AT(A))
 
@@ -909,8 +911,8 @@ end
             @test T[:, ny1] ≈ T[:, ol]
         end
 
-        @testset "Advection drivers run under an active global grid" begin
-            surf = init_marker_surface(backend, xv, yv, FT(0.5))
+        @testset "Advection drivers run with an active halo" begin
+            surf = init_marker_surface(backend, xv, yv, FT(0.5); halo)
             grid_vxi = device_grid(staggered_velocity_grid(xv, yv, zv))
             V = sample_velocity(grid_vxi) do d, x, y, z
                 d == 3 ? FT(0.1) : zero(FT)
@@ -920,7 +922,5 @@ end
             @test all(abs.(Array(surf.topo) .- FT(0.51)) .≤ eps(FT) * 8)
         end
 
-    finally
-        finalize_global_grid(; finalize_MPI = false)
     end
 end

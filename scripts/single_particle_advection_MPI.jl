@@ -6,7 +6,7 @@ using JustPIC
 const backend = JustPIC.CPU # Options: JustPIC.CPU, CUDA.CUDABackend, AMDGPU.ROCBackend
 
 using GLMakie
-using ImplicitGlobalGrid
+using HaloArrays: HaloArrays
 using MPI: MPI
 
 function expand_range(x::AbstractRange)
@@ -31,21 +31,29 @@ function main()
     nxcell, max_xcell, min_xcell = 24, 40, 1
     n = 64
     nx = ny = n - 1
-    me, dims, = init_global_grid((nx, ny) .+ 1..., 1; init_MPI = MPI.Initialized() ? false : true)
+    MPI.Initialized() || MPI.Init()
+    topo = HaloArrays.topology((0, 0); periods = (false, false))
+    me, dims = topo.rank, topo.dims
+    gnode = HaloArrays.grid(topo, (n, n); origin_on_vertex = true)
+    fnode = HaloArrays.field(zeros(n, n))
     Lx = Ly = 1.0
-    dxi = dx, dy = Lx / (nx_g() - 1), Ly / (ny_g() - 1)
+    dxi = dx, dy = Lx / (HaloArrays.nglobal(gnode, fnode, 1) - 1), Ly / (HaloArrays.nglobal(gnode, fnode, 2) - 1)
+    gcell = HaloArrays.grid(topo, (nx, ny); origin = (dx / 2, dy / 2), origin_on_vertex = true)
+    fcell = HaloArrays.field(zeros(nx, ny))
+    # halo of the particle cell arrays: one ghost cell per side, 3 lines shared with each neighbour
+    halo = HaloArrays.grid(topo, (nx + 2, ny + 2))
     # nodal vertices
     xvi = xv, yv = let
         dummy = zeros(n, n)
-        xv = [x_g(i, dx, dummy) for i in axes(dummy, 1)]
-        yv = [y_g(i, dy, dummy) for i in axes(dummy, 2)]
+        xv = [HaloArrays.x_g(i, dx, gnode, fnode) for i in axes(dummy, 1)]
+        yv = [HaloArrays.y_g(i, dy, gnode, fnode) for i in axes(dummy, 2)]
         LinRange(first(xv), last(xv), n), LinRange(first(yv), last(yv), n)
     end
     # nodal centers
     xci = xc, yc = let
         dummy = zeros(nx, ny)
-        xc = [x_g(i, dx, dummy) for i in axes(dummy, 1)]
-        yc = [y_g(i, dy, dummy) for i in axes(dummy, 2)]
+        xc = [HaloArrays.x_g(i, dx, gcell, fcell) for i in axes(dummy, 1)]
+        yc = [HaloArrays.y_g(i, dy, gcell, fcell) for i in axes(dummy, 2)]
         LinRange(first(xc), last(xc), nx), LinRange(first(yc), last(yc), ny)
     end
 
@@ -85,7 +93,7 @@ function main()
         # advect particles
         advection!(particles, RungeKutta2(), V, dt)
         # update halos
-        update_cell_halo!(particles.coords..., particles.index)
+        update_cell_halo!(halo, particles.coords..., particles.index; overlaps = (3, 3))
 
         # shuffle particles
         move_particles!(particles, particle_args)
@@ -94,9 +102,9 @@ function main()
         @views px_nohalo .= particles.coords[1].data[1, 2:(end - 1), 2:(end - 1)]
         @views py_nohalo .= particles.coords[2].data[1, 2:(end - 1), 2:(end - 1)]
         @views index_nohalo .= particles.index.data[1, 2:(end - 1), 2:(end - 1)]
-        gather!(px_nohalo, px_v)
-        gather!(py_nohalo, py_v)
-        gather!(index_nohalo, index_v)
+        HaloArrays.gather!(px_nohalo, px_v, topo)
+        HaloArrays.gather!(py_nohalo, py_v, topo)
+        HaloArrays.gather!(index_nohalo, index_v, topo)
 
         if me == 0 && any(index_v)
             p_i = (px_v[index_v][1], py_v[index_v][1])
@@ -136,7 +144,7 @@ function main()
         end
     end
 
-    return finalize_global_grid()
+    return nothing
 end
 
 main()

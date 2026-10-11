@@ -1,7 +1,7 @@
 module JustPIC
 
 using MPI: MPI
-using ImplicitGlobalGrid
+using HaloArrays: HaloArrays
 using MuladdMacro
 using GridGeometryUtils
 using CellArrays, StaticArrays

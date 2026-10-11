@@ -1,21 +1,41 @@
-## ImplicitGlobalGrid halo + z-column support for MarkerSurface
+## HaloArrays halo + z-column support for MarkerSurface
 #
 # The surface topography is a 2D vertex array (nx+1, ny+1) with no z dimension,
-# so under a decomposed global grid it is replicated on every z-rank of a
+# so under a decomposed 3D topology it is replicated on every z-rank of a
 # column. Two collective operations keep the replicas consistent and correct:
 #
-#   * `update_surface_halo!`        — exchanges the topography's x/y halos
-#     (`update_halo!` restricted to dims (1,2); z is never touched).
+#   * `update_surface_halo!`        — exchanges the topography's x/y halos on the
+#     x/y plane sub-topology (z is never touched).
 #   * `reduce_surface_velocity_z!`  — under z-decomposition, combines the
 #     interpolated surface velocities across the z-column so every node picks up
 #     the value from the rank whose z-slab actually contains the surface.
 
 """
+    surface_halo(topology::HaloArrays.Topology{3}, nlocal::NTuple{2, Int}; overlaps = (3, 3))
+
+Build the [`SurfaceHalo`](@ref) of a surface whose rank-local vertex array has size
+`nlocal = (nx + 1, ny + 1)` on the 3D rank `topology`. `overlaps` is the number of
+vertex lines neighbouring ranks share in x and y: `3` for a rank domain of `nx`
+cells that overlaps its neighbours by two lines.
+
+Collective over `topology.comm`. Pass the result to [`init_marker_surface`](@ref)
+through its `halo` keyword.
+"""
+function surface_halo(
+        topology::HaloArrays.Topology{3}, nlocal::NTuple{2, Int}; overlaps::NTuple{2, Int} = (3, 3)
+    )
+    plane = HaloArrays.subtopology(topology, (true, true, false))
+    nodal = HaloArrays.grid(plane, nlocal)
+    cell = HaloArrays.grid(plane, nlocal .- 1)
+    zcomm = MPI.Cart_sub(topology.comm, (false, false, true))
+    return SurfaceHalo(topology, nodal, cell, zcomm, overlaps)
+end
+
+"""
     update_surface_halo!(surf::MarkerSurface)
 
 Exchange the x/y MPI halo of `surf.topo` between neighbouring ranks of the
-active `ImplicitGlobalGrid` global grid. No-op when no global grid is
-initialized (serial runs).
+`SurfaceHalo` `surf` was built with. No-op for a surface without one (serial runs).
 
 Called automatically at the end of `advect_surface_topo!`,
 `smooth_surface_max_angle!`;
@@ -23,26 +43,55 @@ only needed explicitly after modifying `surf.topo` by hand.
 
 # Notes
 - `surf` must be built from the *local* (rank) vertex coordinates.
-- Under MPI, use the global-grid periodicity (`periodx/periody` in
-  `init_global_grid`) and leave `surf.periodic_1/periodic_2` as `false`;
-  the local periodic flags wrap within the rank-local array.
+- Under MPI, take the periodicity from the `HaloArrays` topology and leave
+  `surf.periodic_1/periodic_2` as `false`; the local periodic flags wrap within
+  the rank-local array.
 """
 function update_surface_halo!(surf::MarkerSurface)
-    _update_surface_halo!(surf.topo)
+    _update_surface_halo!(surf.halo, surf.topo)
     return nothing
 end
 
 """
-    _update_surface_halo!(fields...)
+    _update_surface_halo!(halo, fields...)
 
-Exchange the x/y `ImplicitGlobalGrid` halo of surface-shaped `fields`, which may
-be nodal or cell-centered. No-op when no global grid is initialized.
+Exchange the x/y halo of nodal (vertex-sized) surface `fields`. No-op when `halo`
+is `nothing`.
 """
-@inline function _update_surface_halo!(fields...)
-    ImplicitGlobalGrid.grid_is_initialized() || return nothing
-    # Only x/y are exchanged: surface fields have no z dimension.
-    update_halo!(fields...; dims = (1, 2))
+_update_surface_halo!(::Nothing, fields...) = nothing
+function _update_surface_halo!(halo::SurfaceHalo, fields...)
+    _surface_exchange!(halo.nodal, halo.overlaps, fields...)
     return nothing
+end
+
+"""
+    _update_surface_cell_halo!(halo, fields...)
+
+Exchange the x/y halo of cell-centered surface `fields`. No-op when `halo` is
+`nothing`.
+"""
+_update_surface_cell_halo!(::Nothing, fields...) = nothing
+function _update_surface_cell_halo!(halo::SurfaceHalo, fields...)
+    _surface_exchange!(halo.cell, halo.overlaps .- 1, fields...)
+    return nothing
+end
+
+function _surface_exchange!(grid, overlaps, fields::AbstractArray...)
+    wrapped = map(f -> HaloArrays.field(f; halowidths = (1, 1), overlaps), fields)
+    HaloArrays.update_halo!(grid, wrapped...)
+    return nothing
+end
+
+"""
+    _surface_collective_failure(halo, local_failure)
+
+Reduce a local failure flag over the ranks of `halo` so every rank takes the same
+branch. Without the reduction a rank-local failure would throw on one rank only
+and deadlock the others in the next collective.
+"""
+@inline _surface_collective_failure(::Nothing, local_failure) = local_failure
+@inline function _surface_collective_failure(halo::SurfaceHalo, local_failure)
+    return MPI.Allreduce(local_failure, |, halo.topology.comm)
 end
 
 """
@@ -72,16 +121,15 @@ Every form of the check is reduced across the ranks so they raise together.
 function reduce_surface_velocity_z!(surf::MarkerSurface, zg)
     zlo, zhi = _z_extent(zg)
     local_outside = minimum(surf.topo) < zlo || maximum(surf.topo) > zhi
-    if !ImplicitGlobalGrid.grid_is_initialized()
+    halo = surf.halo
+    if isnothing(halo)
         local_outside &&
             throw(ArgumentError("MarkerSurface lies outside the vertical velocity grid"))
         return nothing
     end
-    # `global_grid()` is IGG's non-copying internal accessor (`get_global_grid()`
-    # would `deepcopy` the whole grid struct every call). Type-stable `::GlobalGrid`.
-    igg = ImplicitGlobalGrid.global_grid()
-    if igg.dims[3] == 1
-        MPI.Allreduce(local_outside, |, igg.comm) &&
+    comm = halo.topology.comm
+    if halo.topology.dims[3] == 1
+        MPI.Allreduce(local_outside, |, comm) &&
             throw(ArgumentError("MarkerSurface lies outside the vertical velocity grid on at least one rank"))
         return nothing
     end
@@ -98,15 +146,15 @@ function reduce_surface_velocity_z!(surf::MarkerSurface, zg)
     surf.vy .*= w
     surf.vz .*= w
 
-    # Sum owned contributions across the z-column, straight on the device arrays —
-    # same path ImplicitGlobalGrid uses for halos (GPU-aware MPI when enabled).
-    zcomm = _z_column_comm(igg.comm)
+    # Sum owned contributions across the z-column, straight on the device arrays
+    # (GPU-aware MPI when enabled).
+    zcomm = halo.zcomm
     MPI.Allreduce!(surf.vx, +, zcomm)
     MPI.Allreduce!(surf.vy, +, zcomm)
     MPI.Allreduce!(surf.vz, +, zcomm)
     MPI.Allreduce!(w, +, zcomm)
 
-    unowned = MPI.Allreduce(any(iszero, w), |, igg.comm)
+    unowned = MPI.Allreduce(any(iszero, w), |, comm)
     unowned && throw(ArgumentError("MarkerSurface lies outside every local vertical velocity slab"))
 
     # Weighted average → the owning rank's value (overlap ranks agree, so exact).
@@ -114,32 +162,6 @@ function reduce_surface_velocity_z!(surf::MarkerSurface, zg)
     surf.vy ./= w
     surf.vz ./= w
     return nothing
-end
-
-"""
-    _z_column_comm(comm)
-
-Sub-communicator of `comm` joining the ranks that share an `(x,y)` column, i.e.
-those differing only in their third Cartesian coordinate.
-
-The Cartesian topology is fixed for the lifetime of a global grid, so the
-communicator is built once and reused; `MPI.Cart_sub` would otherwise allocate
-one per time step. The cache holds the parent communicator alongside it, which
-both keeps that handle alive — so the identity test cannot match a recycled
-handle value — and rebuilds the sub-communicator when a new global grid is
-initialized. A dropped sub-communicator is freed by MPI.jl's finalizer; freeing
-it here would be a collective call on ranks that may already have moved on.
-"""
-const Z_COLUMN_COMM = Ref{Tuple{MPI.Comm, MPI.Comm}}()
-
-function _z_column_comm(comm::MPI.Comm)
-    if isassigned(Z_COLUMN_COMM)
-        cached_parent, zcomm = Z_COLUMN_COMM[]
-        cached_parent == comm && return zcomm
-    end
-    zcomm = MPI.Cart_sub(comm, (false, false, true))
-    Z_COLUMN_COMM[] = (comm, zcomm)
-    return zcomm
 end
 
 # Local z-slab extent as scalars. `minimum`/`maximum` are GPU-friendly reductions

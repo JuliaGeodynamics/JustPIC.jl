@@ -151,6 +151,11 @@ end
         @test_throws "written by rank 3, not rank 2" load_checkpoint(dir, 2)
         cp(fname, JustPIC.checkpoint_name(dir, 1))
         @test_throws "not written as a rank-local checkpoint" load_checkpoint(dir, 1)
+
+        topology = (; dims = (2, 1, 1), coords = (1, 0, 0))
+        checkpointing_particles(dir, particles, 1; topology)
+        @test load_checkpoint(dir, 1; topology)["partition"].dims == (2, 1, 1)
+        @test_throws "written with MPI topology" load_checkpoint(dir, 1; topology = (; dims = (1, 2, 1), coords = (0, 1, 0)))
     end
 end
 

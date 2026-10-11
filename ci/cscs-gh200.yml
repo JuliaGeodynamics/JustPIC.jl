@@ -12,8 +12,6 @@ unit_test:
     SLURM_TIMELIMIT: "00:30:00"
   script:
     - export MPICH_GPU_SUPPORT_ENABLED=1
-    - export IGG_CUDAAWARE_MPI=1
-    - export JULIA_CUDA_USE_COMPAT=false # IGG
     - julia -e 'println("Instantiating project");
                 using Pkg;
                 Pkg.activate(pwd());
@@ -35,8 +33,6 @@ ref_test:
     SLURM_TIMELIMIT: "00:30:00"
   script:
     - export MPICH_GPU_SUPPORT_ENABLED=1
-    - export IGG_CUDAAWARE_MPI=1
-    - export JULIA_CUDA_USE_COMPAT=false # IGG
     - echo "Preparing the test environment (single rank)"
     - srun -n 1 --uenv $UENV --view=juliaup julia --project=. -e '
         using Pkg;

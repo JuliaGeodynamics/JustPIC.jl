@@ -9,7 +9,7 @@ AMDGPU, and Metal backends.
 
 The package is Julia 1.10+ and its primary dependencies include
 KernelAbstractions, CellArrays, CellArraysIndexing, StaticArrays,
-ImplicitGlobalGrid, MPI, GridGeometryUtils, and JLD2.
+HaloArrays, MPI, GridGeometryUtils, and JLD2.
 
 ## Repository map
 

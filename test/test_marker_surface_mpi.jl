@@ -9,11 +9,11 @@
 #
 #     using MPI; run(`$(mpiexec()) -n 4 $(Base.julia_cmd()) --project=. test/test_marker_surface_mpi.jl`)
 #
-# Verifies that under ImplicitGlobalGrid domain decomposition — including
+# Verifies that under HaloArrays domain decomposition — including
 # decomposition in z — the distributed surface is bit-identical to a serial run
 # on the equivalent global grid.
 
-using MPI, ImplicitGlobalGrid, JustPIC, Test
+using MPI, HaloArrays, JustPIC, Test
 
 const backend = JustPIC.CPU
 
@@ -52,7 +52,9 @@ dimx, dimy, dimz = np == 1 ? (1, 1, 1) :
     (1, 1, np)
 
 nx = ny = nz = 16
-me, dims, nprocs, coords, = init_global_grid(nx, ny, nz; dimx, dimy, dimz, init_MPI = false, quiet = true)
+topo = HaloArrays.topology((dimx, dimy, dimz); periods = (false, false, false))
+dims, coords = topo.dims, topo.coords
+halo = surface_halo(topo, (nx + 1, ny + 1))
 
 ol = 2
 nvx_g = dims[1] * nx - ol * (dims[1] - 1)
@@ -74,7 +76,7 @@ dt = 0.02
 nt = 8
 
 # --- distributed run ---
-surf = init_marker_surface(backend, xv, yv, [topo_f(x, y) for x in xv, y in yv])
+surf = init_marker_surface(backend, xv, yv, [topo_f(x, y) for x in xv, y in yv]; halo)
 grid_vxi = staggered_grid(xv, yv, zv)
 Vloc = sampleV(grid_vxi)
 for _ in 1:nt
@@ -84,7 +86,7 @@ smooth_surface_max_angle!(surf, 25.0)
 topo_dist = Array(surf.topo)
 avg_dist = compute_avg_topo(surf)
 
-outside_surf = init_marker_surface(backend, xv, yv, 1.5)
+outside_surf = init_marker_surface(backend, xv, yv, 1.5; halo)
 outside_error = try
     interpolate_velocity_to_surface_vertices!(outside_surf, Vloc, grid_vxi)
     false
@@ -100,7 +102,6 @@ same_column = coords[1] == 0 && coords[2] == 0
 replica_err = same_column ? maximum(abs.(topo_dist .- root)) : 0.0
 
 # --- serial reference on the full global grid ---
-finalize_global_grid(; finalize_MPI = false)
 ref = init_marker_surface(backend, xv_glob, yv_glob, [topo_f(x, y) for x in xv_glob, y in yv_glob])
 grid_vxi_ref = staggered_grid(xv_glob, yv_glob, zv_glob)
 Vref = sampleV(grid_vxi_ref)
