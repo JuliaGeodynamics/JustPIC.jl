@@ -10,12 +10,15 @@ unit_test:
     SLURM_NTASKS_PER_NODE: 1
     SLURM_GPUS_PER_TASK: 1
     SLURM_TIMELIMIT: "00:30:00"
+    # AMDGPU.jl >= 2.12 uses its own ROCm, which fails next to the ROCm of the uenv: use the latter (local preference of ROCm_Runtime,
+    # which applies under Pkg.test as ROCm_Runtime is added to the project with AMDGPU)
+    JULIA_LOAD_PATH: ":${CI_PROJECT_DIR}/ci/beverin_rocm_prefs"
   script:
     - srun -n 1 --uenv $UENV --view=default $JULIA --project -e '
         println("Instantiating project");
         using Pkg;
         Pkg.activate(pwd());
-        Pkg.add("AMDGPU");
+        Pkg.add(["AMDGPU", "ROCm_Runtime"]);
         using AMDGPU; AMDGPU.versioninfo();'
     - srun -n 1 --uenv $UENV --view=default $JULIA --project -e '
         println("Running tests");
