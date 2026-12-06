@@ -266,7 +266,9 @@ end
         for _ in 1:np_quadrant
             l += 1
             for ndim in 1:N
-                CAI.@index pxᵢ[ndim][l, I...] = xcᵢ[ndim] + dxᵢ[ndim] / 2 * rand(Tp)
+                CAI.@index pxᵢ[ndim][l, I...] = below(
+                    xcᵢ[ndim] + dxᵢ[ndim] / 2 * rand(Tp), coords[ndim][I[ndim] + 1]
+                )
             end
             CAI.@index index[l, I...] = true
         end

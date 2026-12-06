@@ -90,6 +90,7 @@ end
     di = @dxi dxi J...
     half = di ./ 2
     corner = corner_coordinate(grid, J)
+    upper = corner_coordinate(grid, J .+ 1)
     nquad = cld(min_xcell, 4)
     unmet = 0
     boundary = I[1] == 1 || I[1] == size(missing, 1)
@@ -112,7 +113,7 @@ end
             count ≥ target && continue
             for ip in cellaxes(index)
                 (CAI.@index index[ip, J...]) && continue
-                p = surface_region_sample(vertex, half, h0, h1, is_air)
+                p = map(below, surface_region_sample(vertex, half, h0, h1, is_air), upper)
                 phase, values, valid = surface_injection_values(
                     boundary_initializer, boundary, p, is_air, donors, coords,
                     phases, args, J, air_phase,

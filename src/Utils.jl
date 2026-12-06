@@ -92,7 +92,10 @@ add_nonperiodic_ghost_nodes(x::AbstractRange, lower_boundary, upper_boundary) = 
     periodic || return x
     xmin, xmax = limits
     (xmin ≤ x < xmax) && return x
-    return xmin + mod(x - xmin, xmax - xmin)
+    w = xmin + mod(x - xmin, xmax - xmin)
+    # rounding can land on `xmax` (e.g. for `x` just below `xmin`), which is `xmin` on the
+    # periodic ring; NaN stays NaN
+    return ifelse(w >= xmax, xmin, w)
 end
 
 @inline function wrap_position(x::NTuple{N}, periodicity, domain_limits) where {N}

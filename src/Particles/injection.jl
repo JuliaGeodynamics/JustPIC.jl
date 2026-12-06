@@ -112,7 +112,7 @@ end
         particles_num ≥ min_xQuadrant && continue
         for i in cellaxes(index)
             !(CAI.@index index[i, idx_cell...]) || continue
-            p_new = new_particle(vertex, di_quadrant)
+            p_new = map(below, new_particle(vertex, di_quadrant), corner_coordinate(grid, idx_cell .+ 1))
             ip_donor, I_donor = nearest_donor(scheme, args, phases, coords, p_new, donor, idx_cell)
             iszero(ip_donor) && continue
             particles_num += 1

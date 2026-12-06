@@ -48,8 +48,10 @@ particle temperatures.
 - `pT`: particle temperature field updated in place.
 - `T_grid`: source temperature on the ghosted vertex grid, sized as
   `length.(particles.xvi)`.
-- `ΔT_grid`: resolved-grid temperature increment carrying one ghost node per
-  side, sized `ncells .+ 2`.
+- `ΔT_grid`: resolved-grid temperature increment, sized `size(particles.index)`
+  (`ncells .+ 2`); `ΔT_grid[I...]` is the increment at the vertex
+  `getindex.(particles.xvi, I)`, so it holds the ghost vertex before the domain and
+  every physical vertex, but not the ghost vertex after it.
 - `subgrid_arrays`: scratch storage created with
   `SubgridDiffusionCellArrays(particles)`.
 - `particles`: particle container.
@@ -87,8 +89,8 @@ Centroid-grid variant of `subgrid_diffusion!`.
 
 Use this when the resolved temperature field lives at cell centers instead of
 vertices. `T_grid` is then the ghosted centroid field sized as
-`length.(particles.xci)`, while `ΔT_grid` keeps the same `ncells .+ 2` layout as
-in `subgrid_diffusion!`.
+`length.(particles.xci)`, and `ΔT_grid`, of the same size, holds the increment at those
+centroids, ghosts included.
 """
 function subgrid_diffusion_centroid!(
         pT, T_grid, ΔT_grid, subgrid_arrays, particles::Particles, dt; d = 1.0
@@ -128,7 +130,7 @@ end
 function check_resolved_grid_layout(ΔT_grid, pT)
     return size(ΔT_grid) == size(pT) || throw(
         DimensionMismatch(
-            "ΔT_grid must carry one ghost node per side, i.e. have size $(size(pT)), got $(size(ΔT_grid))"
+            "ΔT_grid must have the size of the ghosted cell grid, $(size(pT)), got $(size(ΔT_grid))"
         )
     )
 end
@@ -163,19 +165,21 @@ end
 end
 
 # Launched over the interior cells. Ghost cells hold no particles, so `particle2centroid!`
-# never writes them; each ghost takes the remainder of its interior neighbor (zero
-# gradient) rather than a stale value, which would otherwise flip sign every call.
+# never writes them: each ghost takes its own resolved increment minus the particle increment
+# of its interior neighbor (zero gradient), never a stale value of the buffer. Every ghost has
+# exactly one interior neighbor along the directions in which it is a ghost, so each is
+# written once.
 @kernel function update_ΔT_subgrid_centroid_kernel!(ΔTsubgrid, ΔT)
     I = @index(Global, NTuple)
     N = length(I)
     Ii = I .+ 1
-    r = ΔT[Ii...] - ΔTsubgrid[Ii...]
-    ΔTsubgrid[Ii...] = r
+    s = ΔTsubgrid[Ii...]
+    ΔTsubgrid[Ii...] = ΔT[Ii...] - s
     n = size(ΔT)
     if any(ntuple(d -> Ii[d] == 2 || Ii[d] == n[d] - 1, N))
         for o in CartesianIndices(ntuple(_ -> -1:1, N))
             J = Ii .+ Tuple(o)
-            all(ntuple(d -> o[d] == 0 || J[d] == 1 || J[d] == n[d], N)) && (ΔTsubgrid[J...] = r)
+            all(ntuple(d -> o[d] == 0 || J[d] == 1 || J[d] == n[d], N)) && (ΔTsubgrid[J...] = ΔT[J...] - s)
         end
     end
 end

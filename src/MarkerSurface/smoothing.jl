@@ -12,10 +12,13 @@ This mirrors LaMEM's `FreeSurfSmoothMaxAngle`:
 
 # Arguments
 - `surf`            : the `MarkerSurface`
-- `max_slope_angle` : maximum slope angle in **degrees** (e.g. `45.0`)
+- `max_slope_angle` : maximum slope angle in **degrees** (e.g. `45.0`), at most 90; `≤ 0`
+  or `90` disables smoothing
 """
 function smooth_surface_max_angle!(surf::MarkerSurface, max_slope_angle::Real)
-    max_slope_angle ≤ 0 && return nothing
+    max_slope_angle ≤ 90 || throw(ArgumentError("max_slope_angle must be at most 90 degrees, got $max_slope_angle"))
+    # no slope exceeds 90°; in Float32, `tan(deg2rad(90))` is negative and would mark every cell
+    (max_slope_angle ≤ 0 || max_slope_angle == 90) && return nothing
 
     topo = surf.topo
     xv = surf.xv
