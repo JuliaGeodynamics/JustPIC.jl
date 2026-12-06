@@ -1,6 +1,6 @@
 name = "JustPIC"
 uuid = "10dc771f-8528-4cd9-9d3b-b21b2e693339"
-version = "0.7.18"
+version = "0.7.19"
 authors = ["Albert De Montserrat <albertdemontserratnavarro@eaps.ethz.ch>"]
 
 [deps]
@@ -31,7 +31,7 @@ AMDGPU = "2"
 CUDA = "6"
 CellArrays = "0.3"
 CellArraysIndexing = "0.2.2"
-GridGeometryUtils = "0.3.1"
+GridGeometryUtils = "0.3.2"
 ImplicitGlobalGrid = "0.16, 0.17, 0.18"
 JLD2 = "0.6"
 KernelAbstractions = "0.9, 0.10"
