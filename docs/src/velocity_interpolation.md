@@ -98,7 +98,8 @@ across cell faces and across the midpoint where its stencil switches. On a
 uniform grid and a field that is quadratic along the interpolated direction,
 MQS has the exact derivative and a constant offset of
 $\Delta x^2 \partial_x^2 u / 8$ from the field's value. These properties are
-tested against the implementation.
+machine-checked in `verification/` (see its README) and tested against the
+implementation.
 
 ## Choosing a Scheme
 

@@ -575,26 +575,7 @@ end
 
 include(joinpath(@__DIR__, "helpers_move_jumps.jl"))
 
-@testset "Particle movement coloring" begin
-    # cells of one color are moved concurrently, so they have to be far enough apart that their
-    # destination cells cannot overlap, also across the seam of a periodic direction
-    for ncells in 3:40, max_jump in 0:6, periodic in (false, true)
-        axis = JustPIC.ColorAxis(ncells, max_jump, periodic)
-        cells_by_color = map(1:axis.ncolors) do color
-            filter(!iszero, [JustPIC.color_cell(axis, color, block) for block in 1:axis.nblocks])
-        end
-        scheduled = sort(reduce(vcat, cells_by_color))
-        @test scheduled == (periodic ? collect(2:(ncells - 1)) : collect(1:ncells))
-
-        separation = 2 * max_jump + 1
-        ring = ncells - 2
-        for cells in cells_by_color
-            gaps = diff(sort(cells))
-            periodic && length(cells) > 1 && push!(gaps, minimum(cells) + ring - maximum(cells))
-            @test all(≥(separation), gaps)
-        end
-    end
-end
+include(joinpath(@__DIR__, "helpers_lean_scheduling.jl"))
 
 @testset "Particle movement with converging jumps 2D" begin
     ncells = (30, 26)
@@ -627,7 +608,8 @@ end
 end
 
 @testset "Particle movement accounting 2D" begin
-    # remaining + domain exits + capacity losses = particles before the move
+    # remaining + domain exits + capacity losses = particles before the move; see
+    # verification/JustPIC/Movement.lean
     ncells = (12, 10)
     xv, yv = LinRange(FT(0), FT(1), ncells[1] + 1), LinRange(FT(0), FT(1), ncells[2] + 1)
     xc = LinRange(xv[1] + step(xv) / 2, xv[end] - step(xv) / 2, ncells[1])

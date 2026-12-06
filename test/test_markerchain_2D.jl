@@ -946,6 +946,8 @@ end
     @test to_cpu(chain2.h_vertices) == FT[0.1, 0.9]
 end
 
+# `verification/JustPIC/MarkerChain.lean` proves `smooth_affine`, `smooth_eq_average`, and
+# `fit_affine`; these run the kernels on a refined grid.
 @testset "MarkerChain refined smoothing and vertex fit 2D" begin
     xv_cpu = cumsum(FT[0, 0.1, 0.25, 0.3, 0.5, 0.55, 0.8, 1.0])
     n = length(xv_cpu)

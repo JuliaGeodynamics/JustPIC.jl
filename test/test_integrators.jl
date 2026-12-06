@@ -113,7 +113,8 @@ end
     @test JustPIC.first_stage(Euler(), 0.1, (3.0, 4.0), (1.0, 2.0)) == p1[1:2]
 end
 
-# The wrapped coordinate stays in the half-open periodic domain even when `mod` rounds onto its upper end.
+# `guarded_wrap` in `verification/JustPIC/Integrators.lean`: the wrapped coordinate stays in
+# the half-open periodic domain even when `mod` rounds onto its upper end.
 @testset "Periodic wrap stays in [xmin, xmax)" begin
     for T in (Float32, Float64), (lo, hi) in ((zero(T), one(T)), (T(-0.3), T(0.7)))
         L = hi - lo

@@ -40,3 +40,7 @@ out/
 
 # VSCode
 .vscode
+
+# Lean build products (keep the dependency lock)
+verification/.lake/
+!verification/lake-manifest.json
