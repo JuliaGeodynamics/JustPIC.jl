@@ -22,9 +22,10 @@ end
 # Fill `particles` with random particles, each stored in a randomly chosen source cell while its
 # coordinates lie in a destination cell up to `max_jump[d]` cells away along direction `d` (a
 # single number applies to every direction), wrapping around the seam of the periodic directions.
-# The cell occupancy is fragmented. Every particle carries a unique id in `args[1]` and a
-# function of it in the other companion fields. Returns the coordinates of every id.
-function load_jumping_particles!(particles, args, max_jump, periodicity; occupancy = 0.15, seed = 1)
+# The cell occupancy is fragmented. A fraction `exits` of the particles is placed just below the
+# domain along the first non-periodic direction instead. Every particle carries a unique id in
+# `args[1]` and a function of it in the other companion fields. Returns the coordinates of every id.
+function load_jumping_particles!(particles, args, max_jump, periodicity; occupancy = 0.15, exits = 0.0, seed = 1)
     (; index, coords) = particles
     N = length(coords)
     max_jump = max_jump isa Integer ? ntuple(_ -> max_jump, N) : max_jump
@@ -36,6 +37,8 @@ function load_jumping_particles!(particles, args, max_jump, periodicity; occupan
     positions = ntuple(_ -> fill(FT(NaN), nslots, ncells...), N)
     values = ntuple(_ -> fill(FT(NaN), nslots, ncells...), length(args))
     expected = Dict{FT, NTuple{N, FT}}()
+    exit_direction = findfirst(!, periodicity)
+    limits = JustPIC.physical_domain_limits(particles)
 
     for cell in CartesianIndices(ntuple(d -> 2:(ncells[d] - 1), Val(N))), slot in 1:nslots
         I = Tuple(cell)
@@ -47,6 +50,10 @@ function load_jumping_particles!(particles, args, max_jump, periodicity; occupan
         x = ntuple(Val(N)) do d
             fraction = FT(0.05) + FT(0.9) * FT(unit_random(seed, 3, d, slot, I...))
             xvi[d][destination[d]] + fraction * (xvi[d][destination[d] + 1] - xvi[d][destination[d]])
+        end
+        if !isnothing(exit_direction) && unit_random(seed, 4, slot, I...) < exits
+            e = exit_direction
+            x = Base.setindex(x, limits[e][1] - (xvi[e][2] - xvi[e][1]) / 4, e)
         end
         id = FT(length(expected) + 1)
         occupied[slot, I...] = true
@@ -88,4 +95,15 @@ function audit_jumping_particles(particles, args, expected)
             any(f -> CAI.@index(fields[f][slot, I...]) != f * id + 1, 2:length(fields))
     end
     return (; found = length(found), duplicated, misplaced, corrupted, lost = length(setdiff(keys(expected), found)))
+end
+
+# Number of particles that `move_particles!(...; verbose = true)` reports as dropped because their
+# destination cell was full.
+function reported_drops(move)
+    log = mktemp() do path, io
+        redirect_stdout(move, io)
+        flush(io)
+        read(path, String)
+    end
+    return parse(Int, match(r"dropped (\d+) particles", log)[1])
 end

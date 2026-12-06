@@ -1,7 +1,7 @@
 """
     advection_MQS!(particles, method, V, dt; periodic_1=false, periodic_2=false, periodic_3=false)
 
-Advect particles using the monotonic quadratic spline (`MQS`) velocity
+Advect particles using the modified quadratic spline (`MQS`) velocity
 interpolation scheme.
 
 Compared with `advection!`, this method reconstructs staggered velocities with
@@ -136,7 +136,7 @@ end
     t = normalize_coordinates(p_i, xci, di)
     # Interpolate field F from pressure node onto particle
     V = if all(x -> 1 < x[1] < x[2] - 1, zip(indices, size(F)))
-        MQS(F, Fi, t, indices..., Val(N))
+        MQS(F, xi_vx[N], Fi, t, indices..., Val(N))
     else
         lerp(Fi, t)
     end

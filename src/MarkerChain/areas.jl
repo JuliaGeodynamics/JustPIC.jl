@@ -287,23 +287,21 @@ end
     return Segment(GridGeometryUtils.Point(x1, y1), GridGeometryUtils.Point(x2, y2))
 end
 
-# Chord and cell translated so that the cell is centered on the coordinate origin. Both the
-# round-off tolerant comparisons above and `intersecting_area`'s check that the chord ends on
-# the cell boundary size their tolerance relative to the magnitude of the coordinates they are
-# handed, so in absolute coordinates a cell many cell widths from the origin falls inside its
-# own tolerance: a `Float32` cell a few thousand widths out is swallowed whole.
+# Chord and cell mapped affinely onto the unit square centered on the origin, which keeps
+# area fractions. GridGeometryUtils compares with a tolerance of `1000 * eps`, relative to the
+# operands except near zero, where it is absolute; in the unit square every coordinate is of
+# order one, so neither tolerance depends on the cell's size or its distance from the origin.
 @inline function recenter_on_cell(s::Segment, r::Rectangle{T}) where {T}
     oy = r.center[2]
-    half_width = r.l / 2
-    # `cell_rock_area` receives a left-to-right chord spanning the full cell width.
-    # Its endpoints therefore have known local x coordinates. Subtracting the
-    # absolute center instead can lose enough precision on small, offset cells
-    # that `boundary_param` no longer recognizes an endpoint as lying on an edge.
+    half = one(T) / 2
+    # `cell_rock_area` receives a left-to-right chord spanning the full cell width, so its
+    # endpoints lie on the left and right edges; setting their x exactly keeps
+    # `boundary_param` recognizing them as boundary points.
     s_local = Segment(
-        GridGeometryUtils.Point(-half_width, s.p1[2] - oy),
-        GridGeometryUtils.Point(half_width, s.p2[2] - oy),
+        GridGeometryUtils.Point(-half, (s.p1[2] - oy) / r.h),
+        GridGeometryUtils.Point(half, (s.p2[2] - oy) / r.h),
     )
-    return s_local, Rectangle((zero(T), zero(T)), r.l, r.h; θ = zero(T))
+    return s_local, Rectangle((zero(T), zero(T)), one(T), one(T); θ = zero(T))
 end
 
 """

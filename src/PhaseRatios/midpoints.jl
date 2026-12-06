@@ -33,14 +33,15 @@ end
         cell_index = min.(I_inner .+ offsetsᵢ, ni)
         all(@. 0 < cell_index < ni + 1) || continue
 
-        di = @dxi(dᵢ, cell_index...)
+        # spacing of the cell read here; `di` stays that of cell `I_inner` for the boundary face
+        dc = @dxi(dᵢ, cell_index...)
 
         for ip in cellaxes(phases)
             p = get_particle_coords(pxi, ip, cell_index...)
             any(isnan, p) && continue
             # check if it's within half cell
-            isinhalfcell(p, cell_face, di) || continue
-            x = @inline bilinear_weight(cell_face, p, di)
+            isinhalfcell(p, cell_face, dc) || continue
+            x = @inline bilinear_weight(cell_face, p, dc)
             ph_local = CAI.@index phases[ip, cell_index...]
             # this is doing sum(w * δij(i, phase)), where δij is the Kronecker delta
             w = accumulate_weight(w, x, ph_local, NC)
@@ -118,102 +119,57 @@ function _phase_ratios_midpoint!(
         phase_midpoint, particles::Particles{B, N}, phases, dimension
     ) where {B, N}
     offsets = midpoint_offset(Val(N), dimension)
-    ni = size(phase_midpoint) .- offsets
     launch!(
-        ka_backend(phase_midpoint), phase_ratios_midpoint_kernel!, ni,
+        ka_backend(phase_midpoint), phase_ratios_midpoint_kernel!, size(phase_midpoint),
         phase_midpoint, particles.coords, particles.xci, particles.di.vertex, phases, offsets
     )
     return nothing
 end
 
+# One thread per midpoint `M`. Along each direction of `offsets` the midpoint lies on the face
+# between ghosted cells `M` and `M + 1`; along the remaining direction it lies at the center of
+# ghosted cell `M + 1`. Its neighbors are those cells, and ghost cells hold no particles, so
+# boundary midpoints need no special case. The face is placed from a physical cell, whose
+# spacing is exact on refined grids: the upper face of cell `M`, or the lower face of cell
+# `M + 1` on the first boundary.
 @kernel function phase_ratios_midpoint_kernel!(
-        ratio_midpoints, pxi::NTuple, xci::NTuple, dxi_vertex, phases, offsets
-    )
-    I = @index(Global, NTuple)
-    _phase_ratios_midpoint_kernel!(ratio_midpoints, pxi, xci, dxi_vertex, phases, offsets, I...)
-end
-
-function _phase_ratios_midpoint_kernel!(
-        ratio_midpoints,
-        pxi::NTuple{N},
-        xci::NTuple{N},
-        dxi_vertex,
-        phases,
-        offsets,
-        I::Vararg{Int, N},
+        ratio_midpoints, pxi::NTuple{N}, xci::NTuple{N}, dxi_vertex, phases, offsets
     ) where {N}
-    MASK_3D = (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1)
-
-    I_inner = I .+ 1
-    # index corresponding to the cell center
-    cell_center = getindex.(xci, I_inner)
-    di = @dxi(dxi_vertex, I_inner...)
-    cell_midpoint = @. cell_center + di * offsets / 2
-    ni = size(phases)
+    M = @index(Global, NTuple)
+    C = M .+ 1
+    L = C .- offsets
+    dC = @dxi(dxi_vertex, C...)
+    dL = @dxi(dxi_vertex, L...)
+    midpoint = ntuple(Val(N)) do d
+        if iszero(offsets[d])
+            xci[d][C[d]]
+        elseif M[d] > 1
+            xci[d][L[d]] + dL[d] / 2
+        else
+            xci[d][C[d]] - dC[d] / 2
+        end
+    end
     NC = nphases(ratio_midpoints)
     w = ntuple(_ -> zero(eltype(eltype(ratio_midpoints))), NC)
 
-    # general case
-    for mask in MASK_3D
-        offsetsᵢ = offsets .* mask
-        cell_index = min.(I_inner .+ offsetsᵢ, ni)
-
-        di = @dxi(dxi_vertex, cell_index...)
-
+    # with `offsets` nonzero in two directions, these are the four cells around the edge
+    for mask in ((1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1))
+        cell_index = C .- offsets .* mask
+        dc = @dxi(dxi_vertex, cell_index...)
         for ip in cellaxes(phases)
             p = get_particle_coords(pxi, ip, cell_index...)
             any(isnan, p) && continue
-            # check if it's within half cell
-            isinhalfcell(p, cell_midpoint, di) || continue
-            x = @inline bilinear_weight(cell_midpoint, p, di)
+            isinhalfcell(p, midpoint, dc) || continue
+            x = @inline bilinear_weight(midpoint, p, dc)
             ph_local = CAI.@index phases[ip, cell_index...]
-            # this is doing sum(w * δij(i, phase)), where δij is the Kronecker delta
             w = accumulate_weight(w, x, ph_local, NC)
         end
     end
 
     w = w .* support_inverse(sum(w))
     for ip in cellaxes(ratio_midpoints)
-        CAI.@index ratio_midpoints[ip, (I .+ offsets)...] = w[ip]
+        CAI.@index ratio_midpoints[ip, M...] = w[ip]
     end
-
-    if isboundary(offsets, I)
-        offset_boundary = lastboundary_offset(offsets, I, ni .- 2)
-        for offset_boundaryᵢ in ((0, 0, 0), offset_boundary)
-            all(x -> x === false, offset_boundaryᵢ) && continue # skip if not last boundary
-
-            midpoint_index = I .+ offset_boundaryᵢ
-            # index corresponding to the cell center
-            flip_sign_mask = (0, 0, 0) .- offset_boundary # need to add dxi if we are in the last boundary
-            di = @dxi(dxi_vertex, min.(I_inner, ni)...)
-
-            cell_midpoint = @. cell_center - (di * offsets * flip_sign_mask) / 2
-            w = ntuple(_ -> zero(eltype(eltype(ratio_midpoints))), NC)
-
-            for mask in MASK_3D
-                offsetsᵢ = offsets .* mask
-                cell_index = min.(I_inner .+ offsetsᵢ, ni)
-                di = @dxi(dxi_vertex, cell_index...)
-
-                for ip in cellaxes(phases)
-                    p = get_particle_coords(pxi, ip, cell_index...)
-                    any(isnan, p) && continue
-                    # check if it's within half cell
-                    isinhalfcell(p, cell_midpoint, di) || continue
-                    x = @inline bilinear_weight(cell_midpoint, p, di)
-                    ph_local = CAI.@index phases[ip, cell_index...]
-                    # this is doing sum(w * δij(i, phase)), where δij is the Kronecker delta
-                    w = accumulate_weight(w, x, ph_local, NC)
-                end
-            end
-            w = w .* support_inverse(sum(w))
-            for ip in cellaxes(ratio_midpoints)
-                CAI.@index ratio_midpoints[ip, midpoint_index...] = w[ip]
-            end
-        end
-    end
-
-    return nothing
 end
 
 @inline function midpoint_offset(::Val{3}, dimension::Symbol)
@@ -226,9 +182,4 @@ end
     else
         throw(ArgumentError("unknown midpoint direction $(repr(dimension)); valid directions are :xy, :yz, :xz"))
     end
-end
-
-function lastboundary_offset(offsets::NTuple{3}, I::NTuple{3}, ni::NTuple{3})
-    @inline
-    return Base.@ntuple 3 i -> @inbounds Int(ni[i] == (offsets[i] * I[i]))
 end

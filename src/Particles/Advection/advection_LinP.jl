@@ -140,8 +140,8 @@ end
         # interpolate velocity to pressure nodes
         FP = interpolate_V_to_P(F, xci, p_i, dxi, Val(N), indices...)
         # FP    = Fi
-        xci_P = correct_xci_to_pressure_point(xci, p_i, dxi, Val(N))
-        tP = normalize_coordinates(p_i, xci_P, dxi)
+        xci_P, dxi_P = pressure_cell(xci, dxi, p_i, xi_vx[N], indices[N], Val(N))
+        tP = normalize_coordinates(p_i, xci_P, dxi_P)
         # Interpolate field F from pressure node onto particle
         VP = lerp(FP, tP)
         A = convert(eltype(F), 2 / 3)
@@ -165,40 +165,15 @@ end
 #  x------□------x------□------x------□------x
 #     (x-1/2,y)       (i,j)       (x+1/2,y)
 
-# 2D corner correction for x-dim
-@inline function correct_xci_to_pressure_point(
-        xci::NTuple{2}, pxi::NTuple{2}, dxi::NTuple{2}, ::Val{1}
-    )
-    offset = 1 - 2 * (pxi[1] < xci[1] + dxi[1] / 2)
-    return xci[1] + offset * dxi[1] / 2, xci[2]
-end
-# 2D corner correction for y-dim
-@inline function correct_xci_to_pressure_point(
-        xci::NTuple{2}, pxi::NTuple{2}, dxi::NTuple{2}, ::Val{2}
-    )
-    offset = 1 - 2 * (pxi[2] < xci[2] + dxi[2] / 2)
-    return xci[1], xci[2] + offset * dxi[2] / 2
-end
-# 3D corner correction for x-dim
-@inline function correct_xci_to_pressure_point(
-        xci::NTuple{3}, pxi::NTuple{3}, dxi::NTuple{3}, ::Val{1}
-    )
-    offset = 1 - 2 * (pxi[1] < xci[1] + dxi[1] / 2)
-    return xci[1] + offset * dxi[1] / 2, xci[2], xci[3]
-end
-# 3D corner correction for y-dim
-@inline function correct_xci_to_pressure_point(
-        xci::NTuple{3}, pxi::NTuple{3}, dxi::NTuple{3}, ::Val{2}
-    )
-    offset = 1 - 2 * (pxi[2] < xci[2] + dxi[2] / 2)
-    return xci[1], xci[2] + offset * dxi[2] / 2, xci[3]
-end
-# 3D corner correction for z-dim
-@inline function correct_xci_to_pressure_point(
-        xci::NTuple{3}, pxi::NTuple{3}, dxi::NTuple{3}, ::Val{3}
-    )
-    offset = 1 - 2 * (pxi[3] < xci[3] + dxi[3] / 2)
-    return xci[1], xci[2], xci[3] + offset * dxi[3] / 2
+# Corner and widths of the pressure cell whose nodes `interpolate_V_to_P` reads. Along `D`
+# these nodes are the midpoints of the velocity nodes `i - 1, i` and `i, i + 1`, with `i`
+# shifted by `offset_LinP` as in `interpolate_V_to_P`; on a refined grid the cell is not a
+# shifted copy of the velocity cell.
+@inline function pressure_cell(xci::NTuple{N}, dxi::NTuple{N}, p, x, i, ::Val{D}) where {N, D}
+    i += offset_LinP(xci[D], p[D], dxi[D])
+    lower = (x[i - 1] + x[i]) / 2
+    width = (x[i + 1] - x[i - 1]) / 2
+    return Base.setindex(xci, lower, D), Base.setindex(dxi, width, D)
 end
 
 @generated function corner_field_nodes_LinP(
@@ -363,7 +338,8 @@ function interpolate_V_to_P(F, xi_corner, xi_particle, dxi, ::Val{N}, i, j, k) w
     # to keep things consistent
     # due to the indexing convection
     @inline swap_F(F, ::Val{1}) = F
-    @inline swap_F(F, ::Val{N}) where {N} = F[1], F[3], F[2], F[4], F[5], F[7], F[6], F[8]
+    @inline swap_F(F, ::Val{2}) = F[1], F[3], F[2], F[4], F[5], F[7], F[6], F[8]
+    @inline swap_F(F, ::Val{3}) = F[1], F[5], F[3], F[7], F[2], F[6], F[4], F[8]
     F_av = swap_F(
         (F000_av, F100_av, F010_av, F110_av, F001_av, F101_av, F011_av, F111_av), VN
     )

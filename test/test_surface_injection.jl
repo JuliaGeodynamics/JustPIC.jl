@@ -59,7 +59,7 @@ function check_surface_support(p, phases, args, chain, xv, yv)
             x, y = (CAI.@index coords[1][ip, i, j]), (CAI.@index coords[2][ip, i, j])
             ph = CAI.@index phase[ip, i, j]
             surface = h[i - 1] + (h[i] - h[i - 1]) * (x - x0) / (x1 - x0)
-            @test x0 ≤ x ≤ x1 && y0 ≤ y ≤ y1
+            @test x0 ≤ x < x1 && y0 ≤ y < y1
             @test (y > surface) == (ph == 5)
             @test all(A -> isfinite(CAI.@index A[ip, i, j]), fields)
         end
@@ -170,4 +170,33 @@ end
         @test all(w -> all(isfinite, w) && sum(w) ≈ 1, weights)
         @test all(i -> weights[i, 1][1] > 0, 1:3)
     end
+end
+
+@testset "Injected particles stay in their cell far from the origin" begin
+    # Float32 cells far from the origin: a random point near a cell's upper edge can round
+    # onto it, and that edge belongs to the next cell
+    T, offset, d = Float32, 100.0f0, 0.004f0
+    xv = yv = offset .+ d .* T[0, 1, 2]
+    centers = (xv[1:(end - 1)] .+ xv[2:end]) ./ 2
+    p = init_particles(
+        backend, 1, 200, 100, (xv, vcat(centers[1] - d, centers, centers[end] + d)),
+        (vcat(centers[1] - d, centers, centers[end] + d), yv),
+    )
+    phases, history = init_cell_arrays(p, Val(2))
+    chain = init_markerchain(backend, 4, 2, 8, xv, fill(offset + 0.9f0 * d, 3))
+    # both columns are boundary columns, so every value comes from the initializer
+    initializer(position, is_air) = (is_air ? 5.0f0 : 1.0f0, (0.0f0,))
+    outside = 0
+    for _ in 1:300
+        foreach(A -> fill!(A.data, NaN32), (p.coords..., phases, history))
+        fill!(p.index.data, false)
+        inject_particles_phase!(p, phases, (history,), chain; air_phase = 5, boundary_initializer = initializer)
+        index, px, py = to_cpu.((p.index, p.coords...))
+        for j in 2:3, i in 2:3, ip in cellaxes(index)
+            (CAI.@index index[ip, i, j]) || continue
+            x, y = (CAI.@index px[ip, i, j]), (CAI.@index py[ip, i, j])
+            outside += !(xv[i - 1] ≤ x < xv[i] && yv[j - 1] ≤ y < yv[j])
+        end
+    end
+    @test outside == 0
 end

@@ -30,6 +30,7 @@ else
 end
 
 include(joinpath(@__DIR__, "helpers_backend.jl"))
+include(joinpath(@__DIR__, "helpers_phase_geometry.jl"))
 check_backend(BACKEND_NAME, backend, FT)
 
 function expand_range(x::LinRange)
@@ -62,6 +63,10 @@ end
 
 Base.isnan(p::ForceInjectionPoint3D) = !p.active
 Base.getindex(p::ForceInjectionPoint3D, i::Int) = p.coords[i]
+
+@testset "Staggered phase ratios on a refined grid 3D" begin
+    check_staggered_phase_ratios((FT[0, 0.1, 0.4, 0.6, 1], FT[0, 0.3, 0.5, 0.55, 1], FT[0, 0.2, 0.25, 0.7, 1]))
+end
 
 @testset "Particles initialization 3D" begin
     nxcell, max_xcell, min_xcell = 24, 24, 1
@@ -251,7 +256,7 @@ end
     subgrid_diffusion_centroid!(pTc, T_centroid, ΔT_grid, arrays_c, particles, FT(1); d = FT(0))
     @test Array(pTc.data)[active] ≈ (pTc_before .+ ΔT_const)[active]
 
-    @test_throws "ΔT_grid must carry one ghost node per side" subgrid_diffusion!(
+    @test_throws "ΔT_grid must have the size of the ghosted cell grid" subgrid_diffusion!(
         pT, T_vertex, TA(backend)(zeros(FT, ni...)), arrays, particles, FT(1)
     )
     GC.gc()

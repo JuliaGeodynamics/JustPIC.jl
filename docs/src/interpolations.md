@@ -108,8 +108,11 @@ Related high-level helpers in this workflow are `particle2centroid!`,
 `centroid2particle!`, `update_phase_ratios!`, `subgrid_diffusion!`, and
 `subgrid_diffusion_centroid!`. The two subgrid-diffusion routines read their
 `T_grid` through `grid2particle!`/`centroid2particle!` and so expect the ghosted
-vertex and centroid layouts respectively, while `ΔT_grid` carries one ghost node
-per side, matching `size(particles.index)`.
+vertex and centroid layouts respectively. `ΔT_grid` has the size of
+`particles.index`: for `subgrid_diffusion_centroid!` it holds the increment at the
+ghosted centroids `particles.xci`; for `subgrid_diffusion!`, `ΔT_grid[I...]` is the
+increment at the vertex `getindex.(particles.xvi, I)`, which covers the ghost vertex
+before the domain and every physical vertex, but not the ghost vertex after it.
 
 ## API
 

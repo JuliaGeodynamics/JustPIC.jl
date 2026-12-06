@@ -773,6 +773,24 @@ end
     @test all(isapprox.(to_cpu(ratios.Vy)[:, 1], FT(0.8); atol = 20 * eps(FT)))
 end
 
+@testset "MarkerChain small cut cells 2D" begin
+    # cells far smaller than GridGeometryUtils' absolute tolerance near zero (1000 eps)
+    for T in TEST_PRECISIONS, scale in (T(1.0e-2), T(1.0e-4), T(1.0e-6)), offset in (zero(T), T(0.9))
+        # the cell must be resolvable at its offset
+        eps(offset) < scale / 1000 || continue
+        width, height = 2 * scale, scale
+        x0, y0 = offset, offset / 2
+        r = JustPIC.rectangle_from_min_corner((x0, y0), (width, height))
+        for (t1, t2) in ((1 // 10, 1 // 10), (1 // 10, 7 // 10), (9 // 10, 3 // 10))
+            y1, y2 = y0 + T(t1) * height, y0 + T(t2) * height
+            fraction = JustPIC.cell_rock_area(Segment(Point(x0, y1), Point(x0 + width, y2)), r)
+            # exact fraction of the rounded geometry
+            expected = ((big(y1) - y0) + (big(y2) - y0)) / (2 * big(r.h))
+            @test isapprox(fraction, expected; atol = 1000 * eps(T) + 8 * eps(offset) / scale)
+        end
+    end
+end
+
 @testset "MarkerChain rock fraction 2D" begin
     # A 2x2 cell spanning x ∈ [1, 3], y ∈ [2, 4], repeated at offsets of many cell widths:
     # the geometry is evaluated relative to the cell, so the answers must not degrade as the
@@ -926,6 +944,38 @@ end
     copyto!(chain2.h_vertices, TA(backend)(FT[0.1, 0.9]))
     JustPIC.smooth_slopes!(chain2, FT(deg2rad(5)))
     @test to_cpu(chain2.h_vertices) == FT[0.1, 0.9]
+end
+
+@testset "MarkerChain refined smoothing and vertex fit 2D" begin
+    xv_cpu = cumsum(FT[0, 0.1, 0.25, 0.3, 0.5, 0.55, 0.8, 1.0])
+    n = length(xv_cpu)
+    xv = TA(backend)(xv_cpu)
+    tol = 32 * eps(FT)
+
+    # a straight line steeper than the limit is smoothed at every interior vertex and stays
+    a, b = FT(3), FT(0.2)
+    line = a .* xv_cpu .+ b
+    chain = init_markerchain(backend, 3, 2, 6, xv, line)
+    JustPIC.smooth_slopes!(chain, FT(deg2rad(5)))
+    @test isapprox(to_cpu(chain.h_vertices), line; atol = tol, rtol = tol)
+
+    # each smoothed vertex is the average of itself and its neighbors' interpolant
+    h = FT[0, 0.3, -0.1, 0.4, 0, 0.2, -0.3, 0.1]
+    copyto!(chain.h_vertices, TA(backend)(h))
+    JustPIC.smooth_slopes!(chain, FT(deg2rad(1)))
+    x = xv_cpu
+    expected = [
+        i in (1, n) ? h[i] :
+            (h[i] + h[i - 1] + (x[i] - x[i - 1]) / (x[i + 1] - x[i - 1]) * (h[i + 1] - h[i - 1])) / 2
+            for i in 1:n
+    ]
+    @test isapprox(to_cpu(chain.h_vertices), expected; atol = tol, rtol = tol)
+
+    # the column fits recover a straight chain at the vertices
+    chain = init_markerchain(backend, 3, 2, 6, xv, line)
+    fill!(chain.h_vertices, zero(FT))
+    compute_topography_vertex!(chain)
+    @test isapprox(to_cpu(chain.h_vertices), line; atol = tol, rtol = tol)
 end
 
 @testset "MarkerChain interpolation helpers 2D" begin
