@@ -334,3 +334,7 @@ left outside its containing cell, with far jumps and full destinations in 2D and
 `test/test_markerchain_2D.jl` runs the smoothing and the column fit on a refined grid, and
 `test/test_markerchain_mpi.jl` checks the ownership on four ranks. A column with a single marker
 fits slope 0 and returns that marker's height, which is why `fit_affine` needs two positions.
+
+The smoothing theorems take a vertex and its two neighbors as given positions and heights. On a
+periodic chain (`periodic_1 = true`) the seam vertex's left neighbor is vertex `n - 1` shifted one
+period back, so the theorems apply to it as well; writing the result to both ends is not modeled.
