@@ -43,3 +43,7 @@ out/
 
 # Publication bot
 _pubbot/.cache
+
+# Lean build products (keep the dependency lock)
+verification/.lake/
+!verification/lake-manifest.json

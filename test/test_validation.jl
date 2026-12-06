@@ -33,6 +33,8 @@ const OTHER_FT = FT === Float64 ? Float32 : Float16
 include(joinpath(@__DIR__, "helpers_backend.jl"))
 check_backend(BACKEND_NAME, backend, FT)
 
+include(joinpath(@__DIR__, "helpers_lean_phases.jl"))
+
 const dev = TA(backend)
 
 struct UnsupportedIntegrator <: AbstractAdvectionIntegrator end

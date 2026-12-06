@@ -1,0 +1,48 @@
+name: FormalVerification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proofs:
+    # Ubuntu 22.04 allows bubblewrap's unprivileged user namespaces.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: verification
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Lean version manager and proof sandbox
+        run: |
+          curl -fsSL https://elan.lean-lang.org/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+      - name: Fetch locked dependencies and proof cache
+        run: lake exe cache get Mathlib.Algebra.BigOperators.Field Mathlib.Algebra.BigOperators.Fin Mathlib.Algebra.BigOperators.Group.Finset.Piecewise Mathlib.Algebra.BigOperators.Ring.List Mathlib.Algebra.Module.Basic Mathlib.Algebra.Order.BigOperators.Group.List Mathlib.Algebra.Order.Field.Basic Mathlib.Algebra.Order.Round Mathlib.Data.Fin.VecNotation Mathlib.Data.Finset.Card Mathlib.Data.Finset.Lattice.Fold Mathlib.Data.Fintype.Prod Mathlib.Data.Multiset.AddSub Mathlib.Order.Basic Mathlib.Tactic.Abel Mathlib.Tactic.FieldSimp Mathlib.Tactic.Linarith Mathlib.Tactic.Module Mathlib.Tactic.NormNum Mathlib.Tactic.Ring
+      - name: Build proofs
+        run: lake build
+      - name: Replay proofs and reject nonstandard axioms
+        run: lake check
+      - name: Check shared Julia reference cases
+        run: |
+          lake env lean --run ExportCases.lean > "$RUNNER_TEMP/lean_interpolation.tsv"
+          diff -u ../test/fixtures/lean_interpolation.tsv "$RUNNER_TEMP/lean_interpolation.tsv"
+          lake exe exportScheduling > "$RUNNER_TEMP/lean_scheduling.tsv"
+          diff -u ../test/fixtures/lean_scheduling.tsv "$RUNNER_TEMP/lean_scheduling.tsv"
+          lake exe exportPhases > "$RUNNER_TEMP/lean_phases.tsv"
+          diff -u ../test/fixtures/lean_phases.tsv "$RUNNER_TEMP/lean_phases.tsv"
+          lake env lean --run ExportVelocity.lean > "$RUNNER_TEMP/lean_velocity.tsv"
+          diff -u ../test/fixtures/lean_velocity.tsv "$RUNNER_TEMP/lean_velocity.tsv"
