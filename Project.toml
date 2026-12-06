@@ -1,6 +1,6 @@
 name = "JustPIC"
 uuid = "10dc771f-8528-4cd9-9d3b-b21b2e693339"
-version = "0.7.16"
+version = "0.7.18"
 authors = ["Albert De Montserrat <albertdemontserratnavarro@eaps.ethz.ch>"]
 
 [deps]
@@ -32,7 +32,7 @@ CUDA = "6"
 CellArrays = "0.3"
 CellArraysIndexing = "0.2.2"
 GridGeometryUtils = "0.3.1"
-ImplicitGlobalGrid = "0.16, 0.17"
+ImplicitGlobalGrid = "0.16, 0.17, 0.18"
 JLD2 = "0.6"
 KernelAbstractions = "0.9, 0.10"
 LinearAlgebra = "1.10, 1.11, 1.12, 1.13"
@@ -49,8 +49,9 @@ Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 Metal = "dde4c033-4e86-420c-a63e-0dd931031962"
 Pkg = "44cfe95a-1eb2-52ea-b672-e2afdf69b78f"
+ROCm_Runtime = "3129f4d2-de71-4ff3-9833-76037e3ea355"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["AMDGPU", "Aqua", "CUDA", "Metal", "Pkg", "TOML", "Test"]
+test = ["AMDGPU", "Aqua", "CUDA", "Metal", "Pkg", "ROCm_Runtime", "TOML", "Test"]
