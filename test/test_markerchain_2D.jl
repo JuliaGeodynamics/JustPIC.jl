@@ -1438,3 +1438,25 @@ end
     @test to_cpu(chain.h_vertices) ≈ h
     assert_chain_invariants(chain)
 end
+
+# A sparse inner column resamples by interpolating toward its neighbors' end markers; an empty
+# neighbor has none, and the new markers must still get finite heights.
+import JustPIC: CAI
+
+@testset "Resampling next to an empty column 2D" begin
+    xv = collect(range(0.0, 1.0, length = 9))
+    for (empty, fractions) in ((5, (0.05, 0.1)), (3, (0.9, 0.95)))
+        chain = init_markerchain(CPU, 4, 3, 8, xv, 0.4)
+        (; coords, index) = chain
+        for (column, kept) in ((empty, ()), (4, fractions)), ip in 1:8
+            active = ip ≤ length(kept)
+            CAI.@index index[ip, column] = active
+            CAI.@index coords[1][ip, column] = active ? xv[4] + kept[ip] * (xv[5] - xv[4]) : NaN
+            CAI.@index coords[2][ip, column] = active ? 0.4 : NaN
+        end
+        resample!(chain)
+        heights = [CAI.@index(coords[2][ip, 4]) for ip in 1:8 if CAI.@index(index[ip, 4])]
+        @test length(heights) == 3
+        @test all(≈(0.4), heights)
+    end
+end
