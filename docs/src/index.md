@@ -114,6 +114,7 @@ and [Interpolations](interpolations.md) for the full workflow, or the runnable
 - [I/O](IO.md) — checkpointing and restart
 - [Mixed CPU/GPU](mixed_CPU_GPU.md) — particles on the CPU alongside a GPU solver
 - [Input validation](validation.md) and [Support matrix](support_matrix.md)
+- [Verification](verification.md) — machine-checked proofs of core algorithms in Lean
 - [Public API](API.md)
 - [Performance](performance.md) — benchmark history on CPU and GPU backends
 
