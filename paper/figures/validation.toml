@@ -1,12 +1,22 @@
 backend = "CPU"
 cairomakie_version = "0.15.15"
-docs_manifest_sha256 = "fe413be7fd5aeae5fd4f63ca8c3bd034ce1dbbdb3d9ea459ae493350e42b287f"
-git_revision = "5c5563986880663c35faec25795b6b90e5303805"
-julia_version = "1.13.2"
-justpic_source = "/Users/albert/Documents/DevPkgs/JustPIC.jl/src/JustPIC.jl"
-justpic_version = "0.7.16"
+docs_manifest_sha256 = "782637ac98f672f6c82e77a6041dac5bc51ae7f11c5420702fb8370a8abee70a"
+git_revision = "a291da74f716bf1ffff05c51b3009a24ca711486"
+julia_version = "1.13.3"
+justpic_source = "C:\\Users\\Albert\\Documents\\DevPkgs\\JustPIC.jl\\src\\JustPIC.jl"
+justpic_version = "0.7.19"
 precision = "Float64 (plotted), Float32 (small self-checks)"
-script_sha256 = "80af60f102a338eb0c3f2691ffd0a0d895155bf85cf937d3a210f5436a6a158a"
+script_sha256 = "cae64d72eb7c8534c9e9c4d285f19bf73cfd2ee0dbb0fd42d927af3c25f3615f"
+
+[annulus]
+cells_r = 64
+cells_theta = 512
+duration = 3.0
+max_particle_return_error = 5.944195315410483e-10
+particles = 524288
+radii = [0.55, 1.0]
+relative_grid_return_error = 1.5079209315992144e-9
+steps = 960
 
 [deformation]
 cells_per_axis = 48
@@ -16,11 +26,16 @@ particles = 18304
 steps = 480
 
 [float32_self_checks]
+annulus_cells_r = 12
+annulus_cells_theta = 96
+annulus_steps = 240
 deformation_cells_per_axis = 16
 deformation_steps = 240
+max_annulus_return_error = 1.4768254004593473e-5
 max_deformation_return_error = 8.02584872872103e-6
 max_particle_return_error = 2.073350742648472e-6
-relative_grid_return_error = 2.4663645490363706e-6
+relative_annulus_grid_return_error = 5.793291347799823e-5
+relative_grid_return_error = 2.5678853035060456e-6
 vortex_cells_per_axis = 24
 vortex_steps = 240
 
@@ -29,5 +44,5 @@ cells_per_axis = 160
 duration = 3.0
 max_particle_return_error = 9.982619785424644e-11
 particles = 409600
-relative_grid_return_error = 2.070712843780212e-10
+relative_grid_return_error = 2.070713266624033e-10
 steps = 960

@@ -73,7 +73,9 @@ with `julia --startup-file=no --project=docs -e 'using Pkg; Pkg.resolve()'`.
 The script uses the local JustPIC checkout resolved by `docs/Manifest.toml` and
 the existing CairoMakie, GLMakie, and JLD2 dependencies. GLMakie needs a working
 OpenGL display/context for the 3D render. It adds no packages or changes to
-the numerical library. Regular particle lattices make the runs deterministic.
+the numerical library. Regular particle lattices make the square and 3D runs
+deterministic; the annulus run places particles randomly, so its errors vary
+slightly between runs.
 The plotted runs use Float64 on the CPU, with smaller Float32 cases checked first.
 
 **2D reversible vortex:** on the unit square,
@@ -89,6 +91,28 @@ There are 960 RK4 steps, with time amplitude sampled at each step midpoint.
 No injection is performed. Assertions require unchanged particle count, finite
 physical grid values, maximum trajectory return error below 0.002 unit lengths,
 and relative grid L2 return error below 0.02.
+
+**2D reversible vortex in an annulus** (bottom row of the vortex figure; the
+square case is the top row): particles move on a polar `(θ, r)` grid
+with `0.55 ≤ r ≤ 1`, periodic in `θ`, and the figure maps the result to
+Cartesian `x = r cos θ`, `y = r sin θ`. With `L = 0.45` and `s = (r - 0.55)/L`,
+the stream function `ψ = (2L/π) sin(πs)² (1 + cos θ)` gives
+`u_r = -(2L/(πr)) sin(πs)² sin θ` and `u_θ = -2 sin(2πs) (1 + cos θ)`, both
+multiplied by `cos(πt/3)`. The particles are advected with `(dθ/dt, dr/dt) =
+(u_θ/r, u_r)` and `periodic_1 = true` in `advection!` and `move_particles!`.
+The field is one vortex wrapped around the annulus and centred on the periodic
+seam `θ = 0`. Its velocity vanishes quadratically at both walls, so no particle
+leaves the domain. The initial scalar is the same ring as in the square case,
+centred at mid-radius and `θ = π/4`. The filament crosses the seam before it
+returns. The 512 × 64 grid starts with sixteen randomly placed particles per
+cell and reserves 64 slots per cell. A regular lattice is not used here: the
+strain packs lattice rows into lines with empty cells between them, and those
+cells leave grid vertices without particle support. `particle2grid!` only sees
+one side of the seam, because the periodic ghost cells are empty after
+`move_particles!`, so the two seam copies are averaged before plotting. The run
+uses 960 RK4 steps. The assertions are the same as in the square case, and the
+return error is measured in Cartesian coordinates. A 96 × 12 Float32 case runs
+240 steps with the same checks before the full run.
 
 **3D reversible deformation:** select regular-lattice particles satisfying
 `(hypot(x - 0.5, y - 0.5) - 0.25)² + (z - 0.5)² < 0.065²`.
@@ -109,7 +133,7 @@ with the same checks before the full run.
 
 Outputs are `vortex_transport.png/.pdf/.svg`, `deformation_3d.png/.pdf/.svg`,
 `figure_data.jld2`, and `validation.toml` under `figures/`. PNGs are rendered at
-3600 × 1440 pixels (vortex) and 3600 × 1680 pixels (3D deformation). The vortex PDF and SVG
+3600 × 2700 pixels (vortex) and 3600 × 1680 pixels (3D deformation). The vortex PDF and SVG
 keep vector contours, streamlines, axes, and text over a raster scalar field. The 3D PDF and SVG
 embed the high-resolution GL render so its lighting is preserved. The JLD2 file stores the
 actual plotted snapshots. TOML metadata records sizes, steps, counts, errors,
@@ -128,9 +152,9 @@ The 3D cloud uses actual particle positions rendered as opaque spheres of radius
 cues, not simulated physical illumination or ray tracing. The cyclic `phase`
 colour map tracks initial azimuth across all panels; lighting modulates its
 apparent brightness. Particle sizes are illustrative, not physical radii.
-The vortex retains a fixed `batlow` scalar scale with white contours at 0.25 and
+Both vortex rows share one fixed `batlow` scalar scale with white contours at 0.25 and
 0.65. No smoothing or fitted surface is introduced.
-Both figures overlay streamlines computed from the same spatial velocity helpers
+All figures overlay streamlines computed from the same spatial velocity helpers
 used by their simulations. Faint curves show the time-independent spatial flow
 pattern, while arrows show the initial or reversed direction. At the midpoint,
 the temporal amplitude vanishes: the reference curves remain visible without

@@ -183,7 +183,18 @@ scale. The 960-step integration samples the velocity amplitude at each step
 midpoint. The script checks finite reconstructions, particle return distances,
 and the relative grid-field return error.
 
-![Reversible vortex at $t=0$, $1.5$, and $3$ (left to right). Colour shows the reconstructed scalar; white contours mark $q=0.25$ and $0.65$. Faint streamlines show the spatial flow pattern; arrows indicate the initial and reversed directions. At the midpoint the instantaneous velocity is zero, so the curves provide a reference pattern without arrowheads. \label{fig:vortex}](figures/vortex_transport.png)
+The lower row repeats the test in the annulus $0.55\leq r\leq1$. Particles move
+on a $512\times64$ polar grid in $(\theta, r)$ that is periodic in $\theta$,
+and the result is shown in Cartesian coordinates. With $L=0.45$ and
+$s=(r-0.55)/L$, the stream function
+$\psi=(2L/\pi)\sin^2(\pi s)(1+\cos\theta)\cos(\pi t/3)$ describes one vortex
+wrapped around the annulus, with zero velocity at both walls. The same ring,
+centred at mid-radius and $\theta=\pi/4$, crosses the periodic seam at
+$\theta=0$ and returns. Sixteen randomly placed particles per cell are used,
+because the strain packs a regular lattice into lines with empty cells between
+them.
+
+![Reversible vortex at $t=0$, $1.5$, and $3$ (left to right) on the unit square (a–c) and in an annulus advected on a polar grid periodic in $\theta$ (d–f). Colour shows the reconstructed scalar; white contours mark $q=0.25$ and $0.65$. Faint streamlines show the spatial flow pattern; arrows indicate the initial and reversed directions. At the midpoint the instantaneous velocity is zero, so the curves provide a reference pattern without arrowheads. \label{fig:vortex}](figures/vortex_transport.png)
 
 The three-dimensional example subjects a toroidal cloud to a reversible
 stretching and folding flow,
