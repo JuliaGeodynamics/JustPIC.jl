@@ -34,6 +34,9 @@ end
 include(joinpath(@__DIR__, "helpers_backend.jl"))
 check_backend(BACKEND_NAME, backend, FT)
 
+include(joinpath(@__DIR__, "helpers_lean_interpolation.jl"))
+include(joinpath(@__DIR__, "helpers_lean_velocity.jl"))
+
 function expand_range(x::AbstractRange)
     dx = x[2] - x[1]
     n = length(x)
@@ -462,23 +465,24 @@ end
     idx = (2, 2, 2)
     t = (FT(0.3), FT(0.4), FT(0.6))
     v = JustPIC.field_corners(F, idx)
+    x = FT.(1:6) # node coordinates along the interpolated direction
 
-    bottom = JustPIC.MQS(view(F, :, :, 2), v[1:4], t[1:2], 2, 2, Val(1))
-    top = JustPIC.MQS(view(F, :, :, 3), v[5:8], t[1:2], 2, 2, Val(1))
+    bottom = JustPIC.MQS(view(F, :, :, 2), x, v[1:4], t[1:2], 2, 2, Val(1))
+    top = JustPIC.MQS(view(F, :, :, 3), x, v[5:8], t[1:2], 2, 2, Val(1))
     expected_x = lerp((bottom, top), (t[3],))
-    @test JustPIC.MQS(F, v, t, idx..., Val(1)) ≈ expected_x
+    @test JustPIC.MQS(F, x, v, t, idx..., Val(1)) ≈ expected_x
 
     F_y = [FT(j) for i in 1:6, j in 1:6, k in 1:6]
     v_y = JustPIC.field_corners(F_y, idx)
-    @test JustPIC.MQS(F_y, v_y, t, idx..., Val(3)) ≈ FT(2) + t[2]
+    @test JustPIC.MQS(F_y, x, v_y, t, idx..., Val(3)) ≈ FT(2) + t[2]
 
     F_z = [FT(k)^2 for i in 1:6, j in 1:6, k in 1:6]
     v_z = JustPIC.field_corners(F_z, idx)
     F_xz = F_z[:, 2, :]
     expected_z = JustPIC.MQS(
-        F_xz, (v_z[1], v_z[2], v_z[5], v_z[6]), (t[1], t[3]), 2, 2, Val(2)
+        F_xz, x, (v_z[1], v_z[2], v_z[5], v_z[6]), (t[1], t[3]), 2, 2, Val(2)
     )
-    @test JustPIC.MQS(F_z, v_z, t, idx..., Val(3)) ≈ expected_z
+    @test JustPIC.MQS(F_z, x, v_z, t, idx..., Val(3)) ≈ expected_z
 end
 
 function flip_test_particles(::Val{D}) where {D}
