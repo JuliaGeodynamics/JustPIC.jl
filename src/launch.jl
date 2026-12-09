@@ -86,18 +86,20 @@ end
 # ---------------------------------------------------------------------------
 
 """
-    launch!(backend, kernel!, ndrange, args...)
+    launch!(backend, kernel!, ndrange, args...; workgroupsize = nothing)
 
 Instantiate and run KernelAbstractions `kernel!` on `backend` over `ndrange`,
-then block until it completes.
+then block until it completes. A `workgroupsize` tuple fixes the work-group
+shape; `nothing` lets the backend choose.
 
 The trailing `synchronize` keeps the package's historical synchronous launch
 semantics: host reads, MPI halo exchanges and injection/cleanup all assume the
 previous kernel has finished. A later optimization pass may drop per-launch
 synchronization in favor of synchronizing only before host access.
 """
-@inline function launch!(backend, kernel!::F, ndrange, args::Vararg{Any, N}) where {F, N}
-    kernel!(backend)(args...; ndrange = ndrange)
+@inline function launch!(backend, kernel!::F, ndrange, args::Vararg{Any, N}; workgroupsize = nothing) where {F, N}
+    kernel = isnothing(workgroupsize) ? kernel!(backend) : kernel!(backend, workgroupsize)
+    kernel(args...; ndrange = ndrange)
     KernelAbstractions.synchronize(backend)
     return nothing
 end
