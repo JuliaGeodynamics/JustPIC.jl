@@ -34,6 +34,9 @@ end
 include(joinpath(@__DIR__, "helpers_backend.jl"))
 check_backend(BACKEND_NAME, backend, FT)
 
+include(joinpath(@__DIR__, "helpers_lean_interpolation.jl"))
+include(joinpath(@__DIR__, "helpers_lean_velocity.jl"))
+
 function expand_range(x::AbstractRange)
     dx = x[2] - x[1]
     n = length(x)
@@ -64,6 +67,38 @@ end
         t3D = 0.5, 0.5, 0.5
         v3D = 1.0e0, 2.0e0, 1.0e0, 2.0e0, 1.0e0, 2.0e0, 1.0e0, 2.0e0
         @test lerp(v3D, t3D) == 1.5
+    end
+end
+
+@testset "Grid-to-particle interpolation with 150 slots" begin
+    for N in (2, 3)
+        @testset "$(N)D" begin
+            xv = LinRange(FT(0), FT(1), 4)
+            xc = LinRange(FT(1) / 6, FT(5) / 6, 3)
+            grids = ntuple(d -> ntuple(i -> i == d ? xv : expand_range(xc), N), N)
+            particles = init_particles(backend, 125, 150, 100, grids...)
+            scalar, a, b = init_cell_arrays(particles, Val(3))
+            sentinel = FT(-777)
+            foreach(field -> fill!(field.data, sentinel), (scalar, a, b))
+
+            xvi = JustPIC.add_periodic_ghost_nodes.(ntuple(_ -> xv, N))
+            linear = TA(backend)([sum(x) for x in Iterators.product(xvi...)])
+            constant_field = TA(backend)(fill(FT(3), length.(xvi)))
+            grid2particle!(scalar, linear, particles)
+            grid2particle!((a, b), (linear, constant_field), particles)
+
+            active = Array(particles.index.data)
+            expected = sum(Array(coord.data) for coord in particles.coords)
+            @test count(active) > 0
+            @test any(.!active)
+            @test Array(scalar.data)[active] ≈ expected[active]
+            @test Array(a.data)[active] ≈ expected[active]
+            @test Array(b.data)[active] ≈ fill(FT(3), count(active))
+            for field in (scalar, a, b)
+                @test all(==(sentinel), Array(field.data)[.!active])
+                @test eltype(field.data) === FT
+            end
+        end
     end
 end
 
@@ -430,23 +465,24 @@ end
     idx = (2, 2, 2)
     t = (FT(0.3), FT(0.4), FT(0.6))
     v = JustPIC.field_corners(F, idx)
+    x = FT.(1:6) # node coordinates along the interpolated direction
 
-    bottom = JustPIC.MQS(view(F, :, :, 2), v[1:4], t[1:2], 2, 2, Val(1))
-    top = JustPIC.MQS(view(F, :, :, 3), v[5:8], t[1:2], 2, 2, Val(1))
+    bottom = JustPIC.MQS(view(F, :, :, 2), x, v[1:4], t[1:2], 2, 2, Val(1))
+    top = JustPIC.MQS(view(F, :, :, 3), x, v[5:8], t[1:2], 2, 2, Val(1))
     expected_x = lerp((bottom, top), (t[3],))
-    @test JustPIC.MQS(F, v, t, idx..., Val(1)) ≈ expected_x
+    @test JustPIC.MQS(F, x, v, t, idx..., Val(1)) ≈ expected_x
 
     F_y = [FT(j) for i in 1:6, j in 1:6, k in 1:6]
     v_y = JustPIC.field_corners(F_y, idx)
-    @test JustPIC.MQS(F_y, v_y, t, idx..., Val(3)) ≈ FT(2) + t[2]
+    @test JustPIC.MQS(F_y, x, v_y, t, idx..., Val(3)) ≈ FT(2) + t[2]
 
     F_z = [FT(k)^2 for i in 1:6, j in 1:6, k in 1:6]
     v_z = JustPIC.field_corners(F_z, idx)
     F_xz = F_z[:, 2, :]
     expected_z = JustPIC.MQS(
-        F_xz, (v_z[1], v_z[2], v_z[5], v_z[6]), (t[1], t[3]), 2, 2, Val(2)
+        F_xz, x, (v_z[1], v_z[2], v_z[5], v_z[6]), (t[1], t[3]), 2, 2, Val(2)
     )
-    @test JustPIC.MQS(F_z, v_z, t, idx..., Val(3)) ≈ expected_z
+    @test JustPIC.MQS(F_z, x, v_z, t, idx..., Val(3)) ≈ expected_z
 end
 
 function flip_test_particles(::Val{D}) where {D}

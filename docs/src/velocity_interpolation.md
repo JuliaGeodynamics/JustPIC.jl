@@ -77,6 +77,30 @@ $u_{m} = (1-t_y) u_{m}^{\text{bot}} + t_y u_{m}^{\text{top}}$
 The $u_y$ component uses the same construction with the roles of the two
 directions exchanged.
 
+On a refined grid the second difference of the nodes $x_0 < x_1 < x_2$ is
+weighted by their spacings $h_{01} = x_1 - x_0$ and $h_{12} = x_2 - x_1$:
+
+```math
+\frac{2\left(h_{01} (u_2 - u_1) - h_{12} (u_1 - u_0)\right)}{h_{01} + h_{12}},
+```
+
+which equals $u_0 - 2 u_1 + u_2$ on a uniform grid and vanishes for affine data.
+Two cells that share a node use the same three nodes there, so the interpolant
+stays continuous across cell faces.
+
+## Exactness
+
+All three schemes reproduce affine velocity fields exactly in exact arithmetic,
+on uniform and refined grids. Near boundaries, LinP and MQS fall back to linear
+interpolation, which is also exact. For LinP this holds for a particle on
+either side of the cell midpoint, including exactly on it. MQS is continuous
+across cell faces and across the midpoint where its stencil switches. On a
+uniform grid and a field that is quadratic along the interpolated direction,
+MQS has the exact derivative and a constant offset of
+$\Delta x^2 \partial_x^2 u / 8$ from the field's value. These properties are
+machine-checked in Lean (see [Verification](verification.md)) and tested
+against the implementation.
+
 ## Choosing a Scheme
 
 - Use `advection!` for the default linear interpolation.

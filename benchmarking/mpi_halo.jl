@@ -1,28 +1,28 @@
 using JustPIC
 using MPI: MPI
-using HaloArrays: HaloArrays
+using HaloGrids: HaloGrids
 using Printf, Statistics
 
 # Halo backend adapter: only this block differs between the IGG baseline (mpi_halo_igg.jl) and this file.
 halo_name() = "haloarrays"
 function halo_init(nb)
     MPI.Initialized() || MPI.Init()
-    topo = HaloArrays.topology((0, 0, 0); periods = (false, false, false))
-    gbase = HaloArrays.grid(topo, (nb, nb, nb); origin_on_vertex = true)
-    fbase = HaloArrays.field(zeros(nb, nb, nb))
-    xyz_g = ntuple(d -> HaloArrays.nglobal(gbase, fbase, d), 3)
+    topo = HaloGrids.topology((0, 0, 0); periods = (false, false, false))
+    gbase = HaloGrids.grid(topo, (nb, nb, nb); origin_on_vertex = true)
+    fbase = HaloGrids.field(zeros(nb, nb, nb))
+    xyz_g = ntuple(d -> HaloGrids.nglobal(gbase, fbase, d), 3)
     dx = 1.0 / (xyz_g[1] - 1)
-    gnode = HaloArrays.grid(topo, (nb + 1, nb + 1, nb + 1); origin = (-dx / 2, -dx / 2, -dx / 2), origin_on_vertex = true)
-    gpart = HaloArrays.grid(topo, (nb + 2, nb + 2, nb + 2))
+    gnode = HaloGrids.grid(topo, (nb + 1, nb + 1, nb + 1); origin = (-dx / 2, -dx / 2, -dx / 2), origin_on_vertex = true)
+    gpart = HaloGrids.grid(topo, (nb + 2, nb + 2, nb + 2))
     return topo.rank, topo.dims, xyz_g, (; nb, gbase, gnode, gpart)
 end
 halo_update!(halo, args...) = update_cell_halo!(halo.gpart, args...)
 halo_finalize(halo) = nothing
 function halo_coord(halo, dim, i, d, A)
     return if size(A, dim) == halo.nb
-        HaloArrays.coord_g(halo.gbase, HaloArrays.field(A), dim, i, d)
+        HaloGrids.coord_g(halo.gbase, HaloGrids.field(A), dim, i, d)
     else
-        HaloArrays.coord_g(halo.gnode, HaloArrays.field(A; overlaps = (3, 3, 3)), dim, i, d)
+        HaloGrids.coord_g(halo.gnode, HaloGrids.field(A; overlaps = (3, 3, 3)), dim, i, d)
     end
 end
 

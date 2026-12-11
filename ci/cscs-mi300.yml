@@ -4,12 +4,15 @@ include:
 unit_test:
   extends: .baremetal-runner-beverin-mi300
   variables:
-    JULIA: /users/lraess/julia_amd/juliaup/julia-1.12.6+0.x64.linux.gnu/bin/julia
+    JULIA: /users/lraess/julia_amd/julia_amd-1.12
     UENV: b2550889de318ab5
     SLURM_JOB_NUM_NODES: 1
     SLURM_NTASKS_PER_NODE: 1
     SLURM_GPUS_PER_TASK: 1
     SLURM_TIMELIMIT: "00:30:00"
+    # AMDGPU.jl >= 2.12 uses its own ROCm, which fails next to the ROCm of the uenv: use the latter (local preference of ROCm_Runtime,
+    # which applies under Pkg.test as ROCm_Runtime is in the test target of Project.toml)
+    JULIA_LOAD_PATH: ":${CI_PROJECT_DIR}/ci/beverin_rocm_prefs"
   script:
     - srun -n 1 --uenv $UENV --view=default $JULIA --project -e '
         println("Instantiating project");
@@ -17,7 +20,9 @@ unit_test:
         Pkg.activate(pwd());
         Pkg.add("AMDGPU");
         using AMDGPU; AMDGPU.versioninfo();'
+    # The uenv view sets FI_PROVIDER=cxi, which MPICH_jll cannot use; set it inside Julia as the view overrides earlier exports
     - srun -n 1 --uenv $UENV --view=default $JULIA --project -e '
+        ENV["FI_PROVIDER"] = "tcp";
         println("Running tests");
         using Pkg;
         Pkg.activate(pwd());
@@ -26,7 +31,7 @@ unit_test:
 # ref_test:
 #   extends: .baremetal-runner-beverin-mi300
 #   variables:
-#     JULIA: /users/lraess/julia_amd/juliaup/julia-1.12.6+0.x64.linux.gnu/bin/julia
+#     JULIA: /users/lraess/julia_amd/julia_amd-1.12
 #     UENV: b2550889de318ab5
 #     JULIA_JUSTPIC_BACKEND: "AMDGPU"
 #     SLURM_JOB_NUM_NODES: 2

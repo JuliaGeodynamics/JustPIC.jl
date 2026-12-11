@@ -171,9 +171,10 @@ end
     _triangle_rock_fraction(xa, ya, za, xb, yb, zb, xc, yc, zc, vcell, bot, top)
 
 Volume under the planar triangle `(a, b, c)` and inside the slab `bot:top`,
-normalized by `vcell`. Elevations are shifted to the slab midpoint first, so the
-relative tolerance of `leq_r`/`geq_r` scales with the slab rather than with the
-distance from `z = 0`.
+normalized by `vcell`. The empty/full tests compare elevations relative to the slab
+midpoint, in units of the slab thickness: `leq_r`/`geq_r` use a tolerance of `1000 * eps`,
+absolute near zero, so they must see values of order one, independent of the slab's size
+and of its distance from `z = 0`.
 """
 @inline function _triangle_rock_fraction(
         xa, ya, za, xb, yb, zb, xc, yc, zc, vcell, bot, top,
@@ -190,11 +191,13 @@ distance from `z = 0`.
     zmin = min(za, zb, zc)
     zmax = max(za, zb, zc)
 
+    thickness = top - bot
+
     # Empty cell: surface entirely below cell bottom
-    GridGeometryUtils.leq_r(zmax, bot) && return zero(vcell)
+    GridGeometryUtils.leq_r(zmax / thickness, bot / thickness) && return zero(vcell)
 
     # Full prism: normalize this triangle's horizontal area by the control volume.
-    GridGeometryUtils.geq_r(zmin, top) && return abs((xa - xc) * (yb - yc) - (xb - xc) * (ya - yc)) *
+    GridGeometryUtils.geq_r(zmin / thickness, top / thickness) && return abs((xa - xc) * (yb - yc) - (xb - xc) * (ya - yc)) *
         (top - bot) / (2 * vcell)
 
     # Volume above bottom plane

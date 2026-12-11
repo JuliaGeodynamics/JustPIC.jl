@@ -1,7 +1,7 @@
 """
     advection_MQS!(particles, method, V, dt; periodic_1=false, periodic_2=false, periodic_3=false)
 
-Advect particles using the monotonic quadratic spline (`MQS`) velocity
+Advect particles using the modified quadratic spline (`MQS`) velocity
 interpolation scheme.
 
 Compared with `advection!`, this method reconstructs staggered velocities with
@@ -92,6 +92,7 @@ end
     ) where {N, F}
     I = @index(Global, NTuple)
     I_inner = I .+ 1
+    cached_grid = cache_cell_nodes(grid, I_inner)
 
     # iterate over particles in the I-th cell
     for ipart in cellaxes(index)
@@ -101,13 +102,11 @@ end
         pᵢ = get_particle_coords(p, ipart, I_inner...)
         # advect particle
         pᵢ_new = advect_particle(
-            method, pᵢ, V, grid, local_limits, dxi, dt, interpolation_fn, I_inner,
+            method, pᵢ, V, cached_grid, local_limits, dxi, dt, interpolation_fn, I_inner,
             periodicity, domain_limits
         )
         # update particle coordinates
-        for k in 1:N
-            @inbounds CAI.@index p[k][ipart, I_inner...] = pᵢ_new[k]
-        end
+        fill_particle!(p, pᵢ_new, ipart, I_inner)
     end
 end
 
@@ -137,7 +136,7 @@ end
     t = normalize_coordinates(p_i, xci, di)
     # Interpolate field F from pressure node onto particle
     V = if all(x -> 1 < x[1] < x[2] - 1, zip(indices, size(F)))
-        MQS(F, Fi, t, indices..., Val(N))
+        MQS(F, xi_vx[N], Fi, t, indices..., Val(N))
     else
         lerp(Fi, t)
     end

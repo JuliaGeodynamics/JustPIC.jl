@@ -40,10 +40,11 @@ raised to match.
 After construction, the returned `Particles` object already contains the center,
 vertex, and staggered velocity grids needed by the higher-level APIs.
 
-Particle center and vertex grids use periodic ghost spacing by default. Pass a
-`periodic` tuple to `init_particles` for nonperiodic dimensions, such as
-`periodic = (false, false)` in 2D. Nonperiodic center ghosts reflect across the
-boundary vertices, using the local boundary-cell width.
+Particle center and vertex grids use nonperiodic ghost spacing by default: each
+boundary is extended by its local edge spacing. Pass a `periodic` tuple to
+`init_particles` for periodic dimensions, such as `periodic = (true, false)` for
+a 2D domain that is periodic in `x` only. Periodic ghosts take the spacing of the
+opposite boundary cell.
 
 The two layouts on a 4x4 grid with 16 particles per cell:
 
@@ -120,11 +121,50 @@ update_phase_ratios!(phase_ratios, particles, phases)
 
 This is the preferred high-level style for simulation code, tests, and examples.
 
+### Injection against a free surface
+
+For 2D marker-chain models, opt into separate rock and air occupancy targets:
+
+```julia
+move_particles!(particles, (phases, particle_args...))
+# Advance the marker chain before replenishing the particles.
+inject_particles_phase!(particles, phases, particle_args, chain; air_phase = 5)
+update_phase_ratios!(phase_ratios, particles, phases)
+```
+
+This overload removes particles on the wrong side of the chain and seeds each
+nonempty rock/air portion of a quadrant directly, including thin slivers. It
+copies phase and all companion fields from a live same-side donor in the physical
+3×3 neighborhood. New particles do not become donors within the same call.
+Pass every history field that must follow the material in `particle_args`.
+Existing valid particles retain their histories. To initialize new particles from
+grid fields instead, use the overload that takes `fields` as its fourth argument.
+
+To prescribe material entering through the vertical sides, supply a backend-callable
+`boundary_initializer(position, is_air)` returning `(phase, values)`. The tuple
+`values` must match `particle_args`; the phase must agree with the side of the
+chain, and all returned values must be finite. It is used only for newly injected
+particles in the leftmost/rightmost physical columns, regardless of flow direction.
+The caller chooses the incoming layers, temperature and deformation/stress history.
+
+The call throws if a rock/air target cannot be filled because donors are absent,
+capacity is exhausted or the initializer returns invalid data. Successful partial
+updates remain applied: save the pre-step state if rollback is needed. Ensure
+capacity allows both materials in cut quadrants, which can require one extra
+particle per quadrant beyond the usual rounded target. Donors are taken only
+from the physical interior, so rank interfaces of a distributed run are not
+treated separately; this overload is not validated under MPI.
+
+Rejecting an unconverged mechanical solve and keeping a consistent accepted
+timestep remain responsibilities of the solver caller; injection cannot repair
+already-invalid mechanical history.
+
 ## API
 
 ### Containers
 
 ```@docs
+AbstractParticles
 Particles
 PassiveMarkers
 ```
@@ -169,13 +209,19 @@ inject_particles!
 inject_particles_phase!
 clean_particles!
 force_injection!
+cell_index
 ```
 
 ### Phase ratios and subgrid diffusion
 
 ```@docs
 PhaseRatios
+update_phase_ratios!
+phase_ratios_center!
+phase_ratios_vertex!
+phase_ratios_midpoint!
 nphases
+numphases
 subgrid_diffusion!
 subgrid_diffusion_centroid!
 SubgridDiffusionCellArrays

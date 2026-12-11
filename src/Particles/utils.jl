@@ -12,7 +12,12 @@
         return bool
     end
 end
-@inline isincell(px::T, xv::T, dx::T) where {T <: Real} = xv < px < xv + dx
+# half-open `[xv, xv + dx)`, like `half_open_cell` and `indomain`
+@inline isincell(px::T, xv::T, dx::T) where {T <: Real} = xv ≤ px < xv + dx
+
+# Keep a random coordinate inside the half-open cell that ends at `upper`: `x0 + dx * r` can round
+# onto `upper` for `r < 1`, which belongs to the next cell.
+@inline below(x, upper) = min(x, prevfloat(upper))
 
 @kernel function copy_vectors!(
         dest::NTuple{N, <:AbstractArray}, src::NTuple{N, <:AbstractArray}

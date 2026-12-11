@@ -9,7 +9,7 @@ elseif BACKEND_NAME == "Metal"
 end
 
 using JustPIC, CellArrays, Test, LinearAlgebra
-using MPI, HaloArrays
+using MPI, HaloGrids
 import KernelAbstractions: CPU
 
 const backend = @static if BACKEND_NAME == "AMDGPU"
@@ -525,6 +525,26 @@ end
             @test maximum(abs.(result .- z_init)) > FT(4.0e-3)
         end
 
+        @testset "MarkerSurface Extended — Translated plane on a refined grid" begin
+            # barycentric interpolation is exact for a plane, so a uniform translation is
+            # reproduced at every interior node
+            xv = cumsum(FT[0, 0.1, 0.05, 0.15, 0.1, 0.2, 0.1, 0.3])
+            yv = cumsum(FT[0, 0.2, 0.1, 0.05, 0.25, 0.1, 0.3])
+            plane(x, y) = FT(0.3) * x - FT(0.2) * y + FT(0.5)
+            surf = init_marker_surface(backend, xv, yv, [plane(x, y) for x in xv, y in yv])
+            u, v, w, dt = FT(0.1), FT(-0.08), FT(0.05), FT(0.2)
+            fill!(surf.vx, u)
+            fill!(surf.vy, v)
+            fill!(surf.vz, w)
+            advect_surface_topo!(surf, dt)
+            result = Array(surf.topo)
+            interior = CartesianIndices((2:(length(xv) - 1), 2:(length(yv) - 1)))
+            @test all(interior) do I
+                x, y = xv[I[1]], yv[I[2]]
+                isapprox(result[I], plane(x - u * dt, y - v * dt) + w * dt; atol = 16 * eps(FT))
+            end
+        end
+
         @testset "MarkerSurface Extended — Multiple timestep advection" begin
             xv, yv, zv = make_grid(; nx = 8, ny = 8, nz = 16)
             z0 = FT(0.3)
@@ -602,6 +622,15 @@ end
             @test topo_result[1, 1] == FT(0.5)
             @test all(topo_result[[1, 5], :] .== FT(0.5))
             @test all(topo_result[:, [1, 5]] .== FT(0.5))
+        end
+
+        @testset "No smoothing at 90 degrees" begin
+            # a gentle slope; in Float32 `tan(deg2rad(90))` is negative
+            z = [FT(0.5) + FT(0.05) * x^2 for x in xv, y in yv]
+            surf = init_marker_surface(backend, xv, yv, z)
+            smooth_surface_max_angle!(surf, 90)
+            @test Array(surf.topo) == z
+            @test_throws "at most 90 degrees" smooth_surface_max_angle!(surf, 120)
         end
 
         @testset "MarkerSurface Extended — Smoothing preserves flat surfaces" begin
@@ -878,13 +907,22 @@ end
                     whole atol = tol
             end
         end
+
+        @testset "Thin slabs" begin
+            # slabs far thinner than GridGeometryUtils' absolute tolerance near zero
+            for thickness in (FT(1.0e-3), FT(1.0e-5), FT(1.0e-7))
+                z = FT(0.3) * thickness
+                fraction = prism(z, z, z, zero(FT), thickness) / thickness
+                @test fraction ≈ FT(0.3) * area rtol = 32 * eps(FT)
+            end
+        end
     end
 end
 
-@testset "MarkerSurface — HaloArrays (single-rank periodic)" begin
+@testset "MarkerSurface — HaloGrids (single-rank periodic)" begin
     nx, ny, nz = 8, 8, 8
     MPI.Initialized() || MPI.Init()
-    topo = HaloArrays.topology((1, 1, 1); periods = (true, true, false))
+    topo = HaloGrids.topology((1, 1, 1); periods = (true, true, false))
     halo = surface_halo(topo, (nx + 1, ny + 1))
     begin
 

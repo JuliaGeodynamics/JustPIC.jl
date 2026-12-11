@@ -93,7 +93,7 @@ where `xvi = (xv, yv)` is the chain's vertex grid, with `xv` matching
 the mean height by default, using cell-width weights on refined grids. `method` is the
 time integrator: `advect_markerchain!` accepts
 `Euler`, `RungeKutta2`, or `RungeKutta4`, while the semi-Lagrangian scheme requires a
-backtracking-capable integrator (`RungeKutta2` or `RungeKutta4`).
+`RungeKutta2` or `RungeKutta4`.
 
 Set `conserve_mean = false` for net uplift, subsidence, or boundary flux: restoring the
 old mean would remove that physical change. Set `max_slope_angle = nothing` or `90` to
@@ -102,18 +102,83 @@ on slopes exceeding that angle;
 it does not guarantee that every slope ends below that angle. Straight lines are preserved
 even on refined grids.
 
-The semi-Lagrangian solve enforces `y_departure = h_old(x_departure)`, rather than
-backtracking from the old height and applying a single correction. The velocity is held
-fixed during each step. RK2/RK4 determine the trajectory integration order; the old
-topography is interpolated piecewise linearly, which also limits the overall accuracy.
-Departures outside the horizontal domain use constant endpoint heights, while velocities
-are extrapolated from their edge cells. These boundary choices are not periodic inflow
-conditions. A failed characteristic solve raises an error before changing the chain;
-reduce the timestep and check whether the surface is still single-valued.
+The semi-Lagrangian kernel forward-advects the old surface vertices, then linearly
+interpolates their heights onto the fixed horizontal grid. There is no iterative
+characteristic solve. The velocity is held fixed during each step. RK2/RK4 determine
+the trajectory integration order; piecewise linear remapping also limits the overall
+accuracy. Queries outside the advected horizontal domain use the advected endpoint
+heights, while velocities are extrapolated from their edge cells. These boundary
+choices are not periodic inflow conditions. Non-finite trajectories or vertices that
+cross or coincide in x raise an error before changing the chain; reduce the timestep.
 
 The lower-level `semilagrangian_advection!(chain, method, V, grid_vxi, xvi, dt)` only
 updates `h_vertices`. It leaves marker coordinates and previous-step buffers unchanged,
 and applies neither smoothing nor mean-height correction.
+
+## Periodic x boundaries
+
+Pass `periodic_1 = true` to both the semi-Lagrangian update and the rock-fraction
+calculation for a surface that repeats in x:
+
+```julia
+semilagrangian_advection_markerchain!(
+    chain, RungeKutta2(), V, grid_vxi, xvi, dt; periodic_1 = true,
+)
+compute_rock_fraction!(ratios, chain, xvi, dxi; periodic_1 = true)
+```
+
+Initialize the chain with equal heights at its two endpoints and supply a velocity
+field periodic in x, including its ghost values. RK2 and RK4 wrap intermediate
+trajectory positions before sampling velocity. The remap carries topography across
+the seam and gives both endpoints the same height. Slope smoothing also uses the
+neighbors across the seam. For vertex and x-velocity rock fractions, both seam
+planes receive the same fraction from the control volume spanning the last and
+first cells, weighted by their widths on refined grids.
+
+The lower-level `semilagrangian_advection!` and `smooth_slopes!` also accept
+`periodic_1 = true`. Lagrangian marker-chain advection does not support this option.
+The whole x period must be on one rank; decomposition along x is rejected. Under
+MPI, keep the x direction of the `HaloGrids` topology nonperiodic: the
+marker-chain option handles this local wrap independently of MPI halos.
+
+## Multi-GPU / MPI (HaloGrids)
+
+The semi-Lagrangian update works with [HaloGrids.jl](https://github.com/albert-de-montserrat/HaloGrids.jl)
+domain decomposition of a 2D grid in x, y or both. Build the chain from the **local**
+(rank) vertex coordinates, pass a [`ChainHalo`](@ref) built with [`chain_halo`](@ref),
+and pass the local velocity grids; the velocity must have current halos.
+Neighboring ranks share two cells along each decomposed direction.
+
+```julia
+topo = HaloGrids.topology((0, 0))   # x must not be periodic
+halo = chain_halo(topo)              # collective over topo.comm
+chain = init_markerchain(backend, nxcell, min_xcell, max_xcell, xv, h0; halo)
+```
+
+For such a chain, `semilagrangian_advection_markerchain!`
+
+- combines the advected vertices across each y-column, so every vertex moves with the
+  velocity of the rank whose slab holds it,
+- conserves the mean height of the whole chain, and
+- exchanges the x-halo of the vertex heights.
+
+`compute_rock_fraction!` exchanges the halos of the rock fractions as well. No user
+action is required.
+
+Limitations:
+
+- Only the semi-Lagrangian update is supported: `advect_markerchain!` and
+  `move_particles!(::MarkerChain)` raise on a decomposed grid, since chain markers
+  cannot move between ranks.
+- Per step, a vertex may move at most one cell along x, and must end inside its rank's
+  local grid along y, i.e. at most one cell beyond the slab it starts in; the update
+  raises otherwise. Only the end point is checked, not the intermediate Runge-Kutta
+  stages. At the bottom and top of the global domain the update behaves as in serial.
+- The chain must lie inside the global domain; the update raises otherwise.
+- The x direction must not be periodic, and every decomposed direction must overlap
+  by two cells.
+- The y-column combination runs `Allreduce`s on the device arrays; on GPU this requires
+  GPU-aware MPI. Only the CPU path is tested.
 
 ## Resampling and topography
 
@@ -255,4 +320,6 @@ resample!
 compute_topography_vertex!
 compute_rock_fraction!(ratios, chain::MarkerChain, xvi, dxi)
 interpolate_velocity_to_markerchain!
+chain_halo
+ChainHalo
 ```

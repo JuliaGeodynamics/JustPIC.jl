@@ -30,6 +30,7 @@ else
 end
 
 include(joinpath(@__DIR__, "helpers_backend.jl"))
+include(joinpath(@__DIR__, "helpers_phase_geometry.jl"))
 check_backend(BACKEND_NAME, backend, FT)
 
 function expand_range(x::LinRange)
@@ -73,7 +74,7 @@ vy_stream(x, y) = -250 * cos(π * x) * sin(π * y)
 # Analytical flow solution
 vi_stream(x) = π * FT(1.0e-5) * (x - FT(0.5))
 
-phase_ratio_sums_ok(A) = all(x -> iszero(x) || x ≈ 1, sum.(A))
+phase_ratio_sums_ok(A) = all(x -> iszero(x) || x ≈ 1, sum.(to_cpu(A)))
 
 function setup_circle_particles(particles, pPhases, n_circle, x_circle, y_circle, x_shift)
     for ip in 1:n_circle
@@ -99,6 +100,25 @@ end
 Base.isnan(p::ForceInjectionPoint2D) = !p.active
 Base.getindex(p::ForceInjectionPoint2D, i::Int) = p.coords[i]
 
+@testset "Uniform nonperiodic grids stay as ranges" begin
+    for xv in (LinRange(FT(0), FT(1), 5), range(FT(0); step = FT(0.25), length = 5))
+        xc = xv isa LinRange ? LinRange(FT(0.125), FT(0.875), 4) : range(FT(0.125); step = FT(0.25), length = 4)
+        xc_ghosted = JustPIC.add_periodic_ghost_nodes(xc)
+        for N in (2, 3)
+            grids = ntuple(d -> ntuple(i -> i == d ? xv : xc_ghosted, N), N)
+            for periodic in (ntuple(_ -> false, N), ntuple(d -> isone(d), N))
+                _, xci, xvi, di, _ = JustPIC.staggered_grids(backend, grids; periodic)
+                @test all(x -> x isa AbstractRange{FT}, xci)
+                @test all(x -> x isa AbstractRange{FT}, xvi)
+                @test all(x -> collect(x) ≈ FT[-0.125, 0.125, 0.375, 0.625, 0.875, 1.125], xci)
+                @test all(x -> collect(x) ≈ FT[-0.25, 0, 0.25, 0.5, 0.75, 1, 1.25], xvi)
+                @test all(dx -> dx isa FT && dx ≈ FT(0.25), di.center)
+                @test all(dx -> dx isa FT && dx ≈ FT(0.25), di.vertex)
+            end
+        end
+    end
+end
+
 @testset "Subgrid diffusion 2D" begin
     nxcell, max_xcell, min_xcell = 12, 12, 1
     n = 5 # number of vertices
@@ -115,7 +135,7 @@ Base.getindex(p::ForceInjectionPoint2D, i::Int) = p.coords[i]
     grid_vel = grid_vx, grid_vy
     # Initialize particles & particle fields
     particles = JustPIC.init_particles(
-        backend, nxcell, max_xcell, min_xcell, grid_vel...,
+        backend, nxcell, max_xcell, min_xcell, grid_vel...; periodic = (true, true),
     )
 
     arrays = JustPIC.SubgridDiffusionCellArrays(particles)
@@ -149,14 +169,39 @@ Base.getindex(p::ForceInjectionPoint2D, i::Int) = p.coords[i]
     pTc_before = copy(Array(pTc.data))
     subgrid_diffusion_centroid!(pTc, T_centroid, ΔT_grid, arrays_c, particles, FT(1); d = FT(0))
     @test Array(pTc.data)[active] ≈ (pTc_before .+ ΔT_const)[active]
+    # stale ghost values of the subgrid buffer must not leak into boundary particles
+    fill!(arrays_c.ΔT_subgrid, FT(1.0e6))
+    JustPIC.centroid2particle!(pTc, T_centroid, particles)
+    subgrid_diffusion_centroid!(pTc, T_centroid, ΔT_grid, arrays_c, particles, FT(1); d = FT(0))
+    @test Array(pTc.data)[active] ≈ (pTc_before .+ ΔT_const)[active]
+    @test all(≈(ΔT_const), Array(arrays_c.ΔT_subgrid))
+
+    # an increment linear in x is interpolated exactly, which pins down the layout of
+    # `ΔT_grid` and the ghost values the boundary particles read; with a zero temperature
+    # and `d = 0` the particles end up with the interpolated increment
+    px_active = Array(particles.coords[1].data)[active]
+    for (diffuse!, arrs, nodes) in (
+            (subgrid_diffusion!, arrays, Array(particles.xvi[1])),
+            (subgrid_diffusion_centroid!, arrays_c, Array(particles.xci[1])),
+        )
+        ΔT_linear = TA(backend)([nodes[i] for i in axes(particles.index, 1), j in axes(particles.index, 2)])
+        T_zero = TA(backend)(zeros(FT, length(nodes), length(nodes)))
+        pT_linear, = JustPIC.init_cell_arrays(particles, Val(1))
+        diffuse!(pT_linear, T_zero, ΔT_linear, arrs, particles, FT(1); d = FT(0))
+        @test Array(pT_linear.data)[active] ≈ px_active
+    end
 
     # a resolved-grid increment without ghost nodes is rejected rather than read out of bounds
-    @test_throws "ΔT_grid must carry one ghost node per side" subgrid_diffusion!(
+    @test_throws "ΔT_grid must have the size of the ghosted cell grid" subgrid_diffusion!(
         pT, T_vertex, TA(backend)(zeros(FT, nx, ny)), arrays, particles, FT(1)
     )
-    @test_throws "ΔT_grid must carry one ghost node per side" subgrid_diffusion_centroid!(
+    @test_throws "ΔT_grid must have the size of the ghosted cell grid" subgrid_diffusion_centroid!(
         pTc, T_centroid, TA(backend)(zeros(FT, nx, ny)), arrays_c, particles, FT(1)
     )
+end
+
+@testset "Staggered phase ratios on a refined grid 2D" begin
+    check_staggered_phase_ratios((FT[0, 0.1, 0.4, 0.6, 1], FT[0, 0.3, 0.5, 0.55, 0.8, 1]))
 end
 
 @testset "Particles initialization 2D" begin
@@ -338,6 +383,15 @@ end
     @test JustPIC.find_parent_cell_bisection(last(x), x, length(x)) == length(x) - 1
 end
 
+@testset "Ghost nodes 2D" begin
+    x = FT[0.0, 0.25, 0.5]
+    dx = FT(0.25)
+    @test Array(add_ghost_nodes(x, dx; backend)) ≈ FT[-0.25, 0.0, 0.25, 0.5, 0.75]
+    # only the lower end lies on the global boundary (0, 1)
+    @test Array(add_global_ghost_nodes(x, dx, (FT(0), FT(1)); backend)) ≈ FT[-0.25, 0.0, 0.25, 0.5]
+    @test (@test_deprecated add_ghost_nodes(x, dx, (FT(0), FT(1)))) == add_ghost_nodes(x, dx)
+end
+
 @testset "Periodic ghost nodes 2D" begin
     xv_uniform = LinRange(FT(0), FT(1), 5)
     xv_uniform_periodic = JustPIC.add_periodic_ghost_nodes(xv_uniform)
@@ -439,7 +493,7 @@ end
         backend, 8, 12, 4, grid_vx, grid_vy; periodic = (true, false),
     )
 
-    extend_nonperiodic(x, lower, upper) = vcat(2 * lower - x[1], x, 2 * upper - x[end])
+    extend_nonperiodic(x, lower, upper) = vcat(x[1] - (x[2] - x[1]), x, x[end] + (x[end] - x[end - 1]))
     @test Array.(particles.xvi) == (JustPIC.add_periodic_ghost_nodes(xv), extend_nonperiodic(yv, yv[1], yv[end]))
     @test Array.(particles.xci) == (JustPIC.add_periodic_ghost_nodes(xc), extend_nonperiodic(yc, yv[1], yv[end]))
 
@@ -457,21 +511,28 @@ end
         backend, 8, 12, 4, (xr, expand_range(cr)), (expand_range(cr), xr);
         periodic = (false, false),
     )
-    @test all(x -> x isa TA(backend), particles_range.xvi)
-    @test all(x -> x isa TA(backend), particles_range.xci)
-    @test Array.(particles_range.xvi) == (extend_nonperiodic(xr, xr[1], xr[end]), extend_nonperiodic(xr, xr[1], xr[end]))
-    @test Array.(particles_range.xci) == (extend_nonperiodic(cr, xr[1], xr[end]), extend_nonperiodic(cr, xr[1], xr[end]))
+    @test all(x -> x isa AbstractRange{FT}, particles_range.xvi)
+    @test all(x -> x isa AbstractRange{FT}, particles_range.xci)
+    @test all(isapprox.(Array.(particles_range.xvi), (extend_nonperiodic(xr, xr[1], xr[end]), extend_nonperiodic(xr, xr[1], xr[end]))))
+    @test all(isapprox.(Array.(particles_range.xci), (extend_nonperiodic(cr, xr[1], xr[end]), extend_nonperiodic(cr, xr[1], xr[end]))))
 end
 
 include(joinpath(@__DIR__, "helpers_move_particles.jl"))
 
 @testset "Particle movement fills free slots per destination 2D" begin
+    @testset "cached cell lookup preserves boundaries and long jumps" begin
+        check_cached_cell_lookup(backend, FT)
+    end
     xv = LinRange(FT(0), FT(1), 5)
     xc = LinRange(FT(0.125), FT(0.875), 4)
     grid_vx = xv, expand_range(xc)
     grid_vy = expand_range(xc), xv
     particles = init_particles(backend, 4, 4, 1, grid_vx, grid_vy)
     fields = init_cell_arrays(particles, Val(2))
+
+    @testset "cell boundaries settle without repeated movement" begin
+        check_boundary_move(backend, particles, fields)
+    end
 
     L, R, D, U = (-1, 0), (1, 0), (0, -1), (0, 1)
     scenarios = (
@@ -495,8 +556,16 @@ include(joinpath(@__DIR__, "helpers_move_particles.jl"))
         check_transiently_full_destination(particles, fields)
     end
 
+    @testset "particles bound for a settled full cell free their source" begin
+        check_full_destination_chain(particles, fields)
+    end
+
     @testset "domain exits unblock incoming particles" begin
         check_exit_unblocks_destination(backend, FT, Val(2))
+    end
+
+    @testset "particles on cell faces settle" begin
+        check_particles_on_cell_faces(particles, fields)
     end
 
     @testset "clean removes out-of-cell particles without compaction" begin
@@ -506,26 +575,7 @@ end
 
 include(joinpath(@__DIR__, "helpers_move_jumps.jl"))
 
-@testset "Particle movement coloring" begin
-    # cells of one color are moved concurrently, so they have to be far enough apart that their
-    # destination cells cannot overlap, also across the seam of a periodic direction
-    for ncells in 3:40, max_jump in 0:6, periodic in (false, true)
-        axis = JustPIC.ColorAxis(ncells, max_jump, periodic)
-        cells_by_color = map(1:axis.ncolors) do color
-            filter(!iszero, [JustPIC.color_cell(axis, color, block) for block in 1:axis.nblocks])
-        end
-        scheduled = sort(reduce(vcat, cells_by_color))
-        @test scheduled == (periodic ? collect(2:(ncells - 1)) : collect(1:ncells))
-
-        separation = 2 * max_jump + 1
-        ring = ncells - 2
-        for cells in cells_by_color
-            gaps = diff(sort(cells))
-            periodic && length(cells) > 1 && push!(gaps, minimum(cells) + ring - maximum(cells))
-            @test all(≥(separation), gaps)
-        end
-    end
-end
+include(joinpath(@__DIR__, "helpers_lean_scheduling.jl"))
 
 @testset "Particle movement with converging jumps 2D" begin
     ncells = (30, 26)
@@ -544,6 +594,44 @@ end
 
         report = audit_jumping_particles(particles, args, expected)
         @test report == (; found = length(expected), duplicated = 0, misplaced = 0, corrupted = 0, lost = 0)
+    end
+end
+
+# `x0 + dx * r` rounds onto the cell's upper vertex for the largest `r < 1`.
+@testset "Random placement stays in its cell 2D" begin
+    for T in (Float32, Float64)
+        x0, dx = T(0.5), T(0.25)
+        x = x0 + dx * prevfloat(one(T))
+        @test x == x0 + dx
+        @test x0 ≤ JustPIC.below(x, x0 + dx) < x0 + dx
+    end
+end
+
+@testset "Particle movement accounting 2D" begin
+    # remaining + domain exits + capacity losses = particles before the move; see
+    # verification/JustPIC/Movement.lean
+    ncells = (12, 10)
+    xv, yv = LinRange(FT(0), FT(1), ncells[1] + 1), LinRange(FT(0), FT(1), ncells[2] + 1)
+    xc = LinRange(xv[1] + step(xv) / 2, xv[end] - step(xv) / 2, ncells[1])
+    yc = LinRange(yv[1] + step(yv) / 2, yv[end] - step(yv) / 2, ncells[2])
+    grid_vx = xv, expand_range(yc)
+    grid_vy = expand_range(xc), yv
+
+    for max_jump in (1, 3), periodicity in ((false, false), (true, false))
+        particles = init_particles(backend, 4, 8, 2, grid_vx, grid_vy)
+        args = init_cell_arrays(particles, Val(2))
+        expected = load_jumping_particles!(particles, args, max_jump, periodicity; occupancy = 0.9, exits = 0.1)
+        limits = JustPIC.physical_domain_limits(particles)
+        out = count(x -> !all(d -> limits[d][1] ≤ x[d] < limits[d][2], 1:2), values(expected))
+
+        dropped = reported_drops() do
+            move_particles!(particles, args; periodic_1 = periodicity[1], periodic_2 = periodicity[2], verbose = true)
+        end
+
+        report = audit_jumping_particles(particles, args, expected)
+        @test out > 0 && dropped > 0
+        @test (report.duplicated, report.misplaced, report.corrupted) == (0, 0, 0)
+        @test report.found == length(expected) - out - dropped
     end
 end
 
@@ -651,8 +739,8 @@ end
         backend, nxcell, max_xcell, min_xcell, grid_vi...,
     )
 
-    @test Array.(particles.xvi) == JustPIC.add_periodic_ghost_nodes.(xvi)
-    @test Array.(particles.xci) == JustPIC.add_periodic_ghost_nodes.(xci)
+    @test Array.(particles.xvi) == JustPIC.add_nonperiodic_ghost_nodes.(xvi, first.(xvi), last.(xvi))
+    @test Array.(particles.xci) == JustPIC.add_nonperiodic_ghost_nodes.(xci, first.(xvi), last.(xvi))
     @test Array.(particles.xi_vel[1]) == grid_vi[1]
     @test Array.(particles.xi_vel[2]) == grid_vi[2]
 end

@@ -9,11 +9,11 @@
 #
 #     using MPI; run(`$(mpiexec()) -n 4 $(Base.julia_cmd()) --project=. test/test_marker_surface_mpi.jl`)
 #
-# Verifies that under HaloArrays domain decomposition — including
+# Verifies that under HaloGrids domain decomposition — including
 # decomposition in z — the distributed surface is bit-identical to a serial run
 # on the equivalent global grid.
 
-using MPI, HaloArrays, JustPIC, Test
+using MPI, HaloGrids, JustPIC, Test
 
 const backend = JustPIC.CPU
 
@@ -52,7 +52,7 @@ dimx, dimy, dimz = np == 1 ? (1, 1, 1) :
     (1, 1, np)
 
 nx = ny = nz = 16
-topo = HaloArrays.topology((dimx, dimy, dimz); periods = (false, false, false))
+topo = HaloGrids.topology((dimx, dimy, dimz); periods = (false, false, false))
 dims, coords = topo.dims, topo.coords
 halo = surface_halo(topo, (nx + 1, ny + 1))
 

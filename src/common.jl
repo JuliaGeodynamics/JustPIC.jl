@@ -18,7 +18,7 @@ export launch!, ka_backend
 
 include("validation.jl")
 
-include("CellArrays/HaloArrays.jl")
+include("CellArrays/HaloGrids.jl")
 export update_cell_halo!
 
 include("Advection/common.jl")
@@ -54,6 +54,7 @@ export init_particles, init_cell_arrays
 include("Particles/utils.jl")
 
 include("Particles/move_safe.jl")
+include("Particles/move_pull.jl")
 export move_particles!
 
 include("Particles/Advection/Euler.jl")
@@ -83,6 +84,8 @@ export init_markerchain, fill_chain_from_chain!, fill_chain_from_vertices!
 include("MarkerChain/bilinear_MC.jl")
 export compute_topography_vertex!
 
+include("MarkerChain/halo.jl")
+
 include("MarkerChain/move.jl")
 export move_particles!
 
@@ -92,6 +95,7 @@ include("MarkerChain/resample.jl")
 export resample!
 
 include("MarkerChain/areas.jl")
+include("Particles/surface_injection.jl")
 # include("MarkerChain/areas0.jl")
 export compute_rock_fraction!
 
@@ -112,7 +116,7 @@ include("MarkerSurface/init.jl")
 export init_marker_surface, compute_avg_topo, set_topo_from_array!
 
 include("MarkerSurface/halo.jl")
-export update_surface_halo!, surface_halo, SurfaceHalo
+export update_surface_halo!, surface_halo, SurfaceHalo, chain_halo, ChainHalo
 
 include("MarkerSurface/interp_velocity.jl")
 export interpolate_velocity_to_surface_vertices!

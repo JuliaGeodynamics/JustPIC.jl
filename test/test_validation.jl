@@ -9,7 +9,7 @@ elseif BACKEND_NAME == "Metal"
 end
 
 using JustPIC, Test
-using MPI, HaloArrays
+using MPI, HaloGrids
 import KernelAbstractions: CPU
 
 const backend = @static if BACKEND_NAME == "AMDGPU"
@@ -33,6 +33,8 @@ const OTHER_FT = FT === Float64 ? Float32 : Float16
 
 include(joinpath(@__DIR__, "helpers_backend.jl"))
 check_backend(BACKEND_NAME, backend, FT)
+
+include(joinpath(@__DIR__, "helpers_lean_phases.jl"))
 
 const dev = TA(backend)
 
@@ -239,8 +241,8 @@ end
 @testset "update_cell_halo! checks the grid size" begin
     MPI.Initialized() || MPI.Init()
     particles = test_particles()
-    topo = HaloArrays.topology(ntuple(_ -> 1, ndims(particles.index)); periods = ntuple(_ -> false, ndims(particles.index)))
-    halo = HaloArrays.grid(topo, size(particles.index) .+ 1)
+    topo = HaloGrids.topology(ntuple(_ -> 1, ndims(particles.index)); periods = ntuple(_ -> false, ndims(particles.index)))
+    halo = HaloGrids.grid(topo, size(particles.index) .+ 1)
     @test_throws DimensionMismatch update_cell_halo!(halo, particles.coords...)
 end
 

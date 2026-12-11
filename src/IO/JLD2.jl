@@ -28,7 +28,7 @@ Passing `fname` writes to that path instead.
 - `t`: simulation time, stored as `"time"`.
 - `dt`: timestep size, stored as `"timestep"`.
 - `particle_args`: tuple of extra particle-carried fields.
-- `topology`: `HaloArrays.Topology` of the run; with `me`, its process grid is
+- `topology`: `HaloGrids.Topology` of the run; with `me`, its process grid is
   recorded for the restart check in [`load_checkpoint`](@ref).
 
 Additional keyword arguments are stored under their own names.
@@ -163,7 +163,7 @@ The second form reads the rank-local file of rank `me` in `dst`.
 - Checkpoints without schema metadata (written before schema versioning) load
   with a warning, without compatibility checks.
 - The rank-local form checks that the file was written by rank `me`. When
-  `topology` (a `HaloArrays.Topology`) is given and the file records one, the
+  `topology` (a `HaloGrids.Topology`) is given and the file records one, the
   number of ranks, the process grid and the rank's Cartesian coordinates must
   match the current ones.
 """

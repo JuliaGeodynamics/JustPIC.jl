@@ -22,7 +22,7 @@ steps:
                 Pkg.test(; test_args=["--backend=CUDA"], coverage=true)'
     agents:
       queue: "cuda"
-    timeout_in_minutes: 120
+    timeout_in_minutes: 60
     soft_fail:
       - exit_status: 3
     env:
@@ -52,7 +52,7 @@ steps:
     agents:
       queue: "rocm"
       rocmgpu: "*"
-    timeout_in_minutes: 120
+    timeout_in_minutes: 60
     soft_fail:
       - exit_status: 3
     env:
@@ -72,6 +72,14 @@ steps:
       - JuliaCI/julia-coverage#v1:
           codecov: true
     command: |
+      # Co-resolving the AMDGPU and CUDA compiler stacks holds Metal.jl back
+      # to old releases, so the Metal job tests without them.
+      julia -e 'println("--- :julia: Removing AMDGPU and CUDA from the test target")
+                using TOML
+                project = TOML.parsefile("Project.toml")
+                filter!(!in(("AMDGPU", "CUDA")), project["targets"]["test"])
+                open(io -> TOML.print(io, project), "Project.toml", "w")'
+
       julia --project=. -e 'println("--- :julia: Instantiating project")
                 using Pkg
                 Pkg.instantiate()' || exit 3
@@ -81,7 +89,7 @@ steps:
                 Pkg.test(; test_args=["--backend=Metal"], coverage=true)'
     agents:
       queue: "metal"
-    timeout_in_minutes: 120
+    timeout_in_minutes: 30
     soft_fail:
       - exit_status: 3
     env:
@@ -168,6 +176,3 @@ steps:
     env:
       JULIA_NUM_THREADS: 4
       JULIA_PKG_PRECOMPILE_AUTO: 0
-
-env:
-  SECRET_CODECOV_TOKEN: "yiehGQL2F9mR5iMEHZoExVcEq48DRegmiTYcGFPlFUrHoYLzWO+M1CwgVWdg6JNAk3mxUq+bX/lTeV/d5CvgYU6tGkfAZJXyO/u3AZeMnYSrBZFTdLftC7JGmsqIbMzbCpgNNwBs2OyoI0gzvsJ+hvqy1OKLYy+ycPC/WdY5ihMLk6Lb2GAZBEMOftE6twlV0G+dQvwTXUlxM87z+x4807jLXGBWvo/hISSt+7EJy6xPNZkkswdTvoGEh0FcAWW6XpmbgBtTIukJ2NLKXduJcszVP28WdYCNpDi2hx/so+o3txRFMPK2mLQcjnxLxe4cltLT4y5QEDaOD7uf6lCW7A==;U2FsdGVkX1+/Ozl2kXs4hTs2hFIaIUPx7mPw411N+q8="

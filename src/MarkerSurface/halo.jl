@@ -1,4 +1,4 @@
-## HaloArrays halo + z-column support for MarkerSurface
+## HaloGrids halo + z-column support for MarkerSurface
 #
 # The surface topography is a 2D vertex array (nx+1, ny+1) with no z dimension,
 # so under a decomposed 3D topology it is replicated on every z-rank of a
@@ -11,7 +11,7 @@
 #     the value from the rank whose z-slab actually contains the surface.
 
 """
-    surface_halo(topology::HaloArrays.Topology{3}, nlocal::NTuple{2, Int}; overlaps = (3, 3))
+    surface_halo(topology::HaloGrids.Topology{3}, nlocal::NTuple{2, Int}; overlaps = (3, 3))
 
 Build the [`SurfaceHalo`](@ref) of a surface whose rank-local vertex array has size
 `nlocal = (nx + 1, ny + 1)` on the 3D rank `topology`. `overlaps` is the number of
@@ -22,13 +22,13 @@ Collective over `topology.comm`. Pass the result to [`init_marker_surface`](@ref
 through its `halo` keyword.
 """
 function surface_halo(
-        topology::HaloArrays.Topology{3}, nlocal::NTuple{2, Int}; overlaps::NTuple{2, Int} = (3, 3)
+        topology::HaloGrids.Topology{3}, nlocal::NTuple{2, Int}; overlaps::NTuple{2, Int} = (3, 3)
     )
-    plane = HaloArrays.subtopology(topology, (true, true, false))
-    nodal = HaloArrays.grid(plane, nlocal)
-    cell = HaloArrays.grid(plane, nlocal .- 1)
+    plane = HaloGrids.subtopology(topology, (true, true, false))
+    # one grid for nodal and cell fields: HaloGrids sizes staggered fields by their overlaps
+    grid = HaloGrids.grid(plane, nlocal .- overlaps .+ 2)
     zcomm = MPI.Cart_sub(topology.comm, (false, false, true))
-    return SurfaceHalo(topology, nodal, cell, zcomm, overlaps)
+    return SurfaceHalo(topology, grid, zcomm, overlaps)
 end
 
 """
@@ -43,7 +43,7 @@ only needed explicitly after modifying `surf.topo` by hand.
 
 # Notes
 - `surf` must be built from the *local* (rank) vertex coordinates.
-- Under MPI, take the periodicity from the `HaloArrays` topology and leave
+- Under MPI, take the periodicity from the `HaloGrids` topology and leave
   `surf.periodic_1/periodic_2` as `false`; the local periodic flags wrap within
   the rank-local array.
 """
@@ -60,7 +60,7 @@ is `nothing`.
 """
 _update_surface_halo!(::Nothing, fields...) = nothing
 function _update_surface_halo!(halo::SurfaceHalo, fields...)
-    _surface_exchange!(halo.nodal, halo.overlaps, fields...)
+    _surface_exchange!(halo.grid, halo.overlaps, fields...)
     return nothing
 end
 
@@ -72,13 +72,13 @@ Exchange the x/y halo of cell-centered surface `fields`. No-op when `halo` is
 """
 _update_surface_cell_halo!(::Nothing, fields...) = nothing
 function _update_surface_cell_halo!(halo::SurfaceHalo, fields...)
-    _surface_exchange!(halo.cell, halo.overlaps .- 1, fields...)
+    _surface_exchange!(halo.grid, halo.overlaps .- 1, fields...)
     return nothing
 end
 
 function _surface_exchange!(grid, overlaps, fields::AbstractArray...)
-    wrapped = map(f -> HaloArrays.field(f; halowidths = (1, 1), overlaps), fields)
-    HaloArrays.update_halo!(grid, wrapped...)
+    wrapped = map(f -> HaloGrids.field(f; halowidths = (1, 1), overlaps), fields)
+    HaloGrids.update_halo!(grid, wrapped...)
     return nothing
 end
 
@@ -145,6 +145,8 @@ function reduce_surface_velocity_z!(surf::MarkerSurface, zg)
     surf.vx .*= w
     surf.vy .*= w
     surf.vz .*= w
+    # MPI reads device buffers without ordering against the task's stream
+    KernelAbstractions.synchronize(ka_backend(w))
 
     # Sum owned contributions across the z-column, straight on the device arrays
     # (GPU-aware MPI when enabled).

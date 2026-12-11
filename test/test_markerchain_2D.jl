@@ -470,8 +470,7 @@ end
         grid = TA(backend)(collect(xv)), TA(backend)(collect(yv))
         dt = FT(0.2)
         elevation, slope = FT(0.3), FT(0.4)
-        # In vertical extension, backward integration of the NEW height must land
-        # on the old flat surface: R(-dt) * h_new == h_old.
+        # Vertical extension follows the forward RK amplification factor.
         Vstretch = (
             TA(backend)(zeros(FT, length.(grid_vx)...)),
             TA(backend)([y for x in host_grid(grid_vy[1]), y in host_grid(grid_vy[2])]),
@@ -484,9 +483,15 @@ end
         for method in (RungeKutta2(), RungeKutta2(FT(0.75)), RungeKutta4())
             chain = init_markerchain(backend, 3, 2, 6, xv, elevation)
             semilagrangian_advection!(chain, method, Vstretch, grid_vi, grid, dt)
-            R = 1 - dt + dt^2 / 2
-            method isa RungeKutta4 && (R += -dt^3 / 6 + dt^4 / 24)
-            @test all(isapprox.(to_cpu(chain.h_vertices), elevation / R; atol = chain_tol(chain)))
+            R = 1 + dt + dt^2 / 2
+            method isa RungeKutta4 && (R += dt^3 / 6 + dt^4 / 24)
+            @test all(isapprox.(to_cpu(chain.h_vertices), elevation * R; atol = chain_tol(chain)))
+
+            # A large vertical step needs no convergence tolerance or root solve.
+            chain = init_markerchain(backend, 3, 2, 6, xv, elevation)
+            semilagrangian_advection!(chain, method, Vstretch, grid_vi, grid, FT(2))
+            amplification = method isa RungeKutta4 ? FT(7) : FT(5)
+            @test all(isapprox.(to_cpu(chain.h_vertices), elevation * amplification; atol = chain_tol(chain)))
 
             profile = @. elevation + slope * xv
             fill_chain_from_vertices!(chain, TA(backend)(collect(profile)))
@@ -509,7 +514,7 @@ end
         TA(backend)([y for x in grid_vy[1], y in grid_vy[2]]),
     )
     # No spatial interpolation error for a flat surface in v_y = y, so these
-    # errors isolate the temporal order of the backward characteristic solve.
+    # errors isolate the temporal order of the forward trajectories.
     if FT === Float64
         for (method, minimum_ratio) in ((RungeKutta2(), 3.5), (RungeKutta4(), 14))
             errors = map((4, 8, 16)) do nsteps
@@ -550,6 +555,17 @@ end
     @test_throws ArgumentError semilagrangian_advection!(chain, Euler(), V, grid_vi, grid, FT(0.1))
     @test_throws DimensionMismatch semilagrangian_advection!(chain, RungeKutta2(), V, grid_vi, (xv[1:3], yv), FT(0.1))
     @test to_cpu(chain.h_vertices) ≈ before
+
+    # Horizontal shear folds a descending line: reject before committing any heights.
+    folded = init_markerchain(backend, 3, 2, 6, xv, FT(0))
+    profile = FT.(0.8 .- 0.6 .* xv)
+    fill_chain_from_vertices!(folded, TA(backend)(collect(profile)))
+    Vfold = (
+        TA(backend)([y for x in grid_vx[1], y in grid_vx[2]]),
+        TA(backend)(zeros(FT, length.(grid_vy)...)),
+    )
+    @test_throws ErrorException semilagrangian_advection!(folded, RungeKutta2(), Vfold, grid_vi, grid, FT(2))
+    @test to_cpu(folded.h_vertices) == collect(profile)
 
     # A non-finite trajectory must not partially overwrite the chain.
     Vbad = constant_markerchain_velocity(grid_vx, grid_vy, FT(0), FT(NaN))
@@ -708,6 +724,73 @@ end
     end
 end
 
+@testset "MarkerChain small offset cut cells 2D" begin
+    # Rift-sized horizontal resolution: quarter cells are small compared with
+    # their absolute x coordinates. Recentring by subtraction used to leave
+    # chord endpoints outside GridGeometryUtils' relative boundary tolerance.
+    for T in TEST_PRECISIONS
+        xv = collect(range(T(-0.5), T(0.5); length = 1801))
+        for i in 2:(length(xv) - 1), side in (-1, 1)
+            width = side < 0 ? (xv[i] - xv[i - 1]) / 2 : (xv[i + 1] - xv[i]) / 2
+            x0 = side < 0 ? xv[i] - width : xv[i]
+            height = T(0.001)
+            r = JustPIC.Rectangle((x0 + width / 2, zero(T)), width, height; θ = zero(T))
+            for (y1, y2, expected) in (
+                    (zero(T), zero(T), T(0.5)),
+                    (-height, zero(T), T(0.125)),
+                    (height, -height, T(0.5)),
+                )
+                segment = Segment(Point(x0, y1), Point(x0 + width, y2))
+                fraction = JustPIC.cell_rock_area(segment, r)
+                @test fraction isa T
+                @test isapprox(fraction, expected; atol = 20 * eps(T), rtol = 20 * eps(T))
+            end
+        end
+    end
+
+    # Exercise all four actual kernels, including boundary and interior vertices,
+    # on a short nonuniform vertical grid with a flat interface through a cell.
+    xv = collect(range(FT(-0.5), FT(0.5); length = 1801))
+    yv = FT[-0.001, 0.0015, 0.004]
+    xvi = TA(backend)(xv), TA(backend)(yv)
+    dxi = TA(backend)(diff(xv)), TA(backend)(diff(yv))
+    chain = init_markerchain(backend, 3, 2, 6, xvi[1], zero(FT))
+    ratios = (
+        center = TA(backend)(zeros(FT, length(xv) - 1, length(yv) - 1)),
+        vertex = TA(backend)(zeros(FT, length(xv), length(yv))),
+        Vx = TA(backend)(zeros(FT, length(xv), length(yv) - 1)),
+        Vy = TA(backend)(zeros(FT, length(xv) - 1, length(yv))),
+    )
+    compute_rock_fraction!(ratios, chain, xvi, dxi)
+    for field in (ratios.center, ratios.vertex, ratios.Vx, ratios.Vy)
+        values = to_cpu(field)
+        @test all(isfinite, values)
+        @test all(0 .≤ values .≤ 1)
+    end
+    @test all(isapprox.(to_cpu(ratios.center)[:, 1], FT(0.4); atol = 20 * eps(FT)))
+    @test all(isapprox.(to_cpu(ratios.Vx)[:, 1], FT(0.4); atol = 20 * eps(FT)))
+    @test all(isapprox.(to_cpu(ratios.vertex)[:, 1], FT(0.8); atol = 20 * eps(FT)))
+    @test all(isapprox.(to_cpu(ratios.Vy)[:, 1], FT(0.8); atol = 20 * eps(FT)))
+end
+
+@testset "MarkerChain small cut cells 2D" begin
+    # cells far smaller than GridGeometryUtils' absolute tolerance near zero (1000 eps)
+    for T in TEST_PRECISIONS, scale in (T(1.0e-2), T(1.0e-4), T(1.0e-6)), offset in (zero(T), T(0.9))
+        # the cell must be resolvable at its offset
+        eps(offset) < scale / 1000 || continue
+        width, height = 2 * scale, scale
+        x0, y0 = offset, offset / 2
+        r = JustPIC.rectangle_from_min_corner((x0, y0), (width, height))
+        for (t1, t2) in ((1 // 10, 1 // 10), (1 // 10, 7 // 10), (9 // 10, 3 // 10))
+            y1, y2 = y0 + T(t1) * height, y0 + T(t2) * height
+            fraction = JustPIC.cell_rock_area(Segment(Point(x0, y1), Point(x0 + width, y2)), r)
+            # exact fraction of the rounded geometry
+            expected = ((big(y1) - y0) + (big(y2) - y0)) / (2 * big(r.h))
+            @test isapprox(fraction, expected; atol = 1000 * eps(T) + 8 * eps(offset) / scale)
+        end
+    end
+end
+
 @testset "MarkerChain rock fraction 2D" begin
     # A 2x2 cell spanning x ∈ [1, 3], y ∈ [2, 4], repeated at offsets of many cell widths:
     # the geometry is evaluated relative to the cell, so the answers must not degrade as the
@@ -861,6 +944,40 @@ end
     copyto!(chain2.h_vertices, TA(backend)(FT[0.1, 0.9]))
     JustPIC.smooth_slopes!(chain2, FT(deg2rad(5)))
     @test to_cpu(chain2.h_vertices) == FT[0.1, 0.9]
+end
+
+# `verification/JustPIC/MarkerChain.lean` proves `smooth_affine`, `smooth_eq_average`, and
+# `fit_affine`; these run the kernels on a refined grid.
+@testset "MarkerChain refined smoothing and vertex fit 2D" begin
+    xv_cpu = cumsum(FT[0, 0.1, 0.25, 0.3, 0.5, 0.55, 0.8, 1.0])
+    n = length(xv_cpu)
+    xv = TA(backend)(xv_cpu)
+    tol = 32 * eps(FT)
+
+    # a straight line steeper than the limit is smoothed at every interior vertex and stays
+    a, b = FT(3), FT(0.2)
+    line = a .* xv_cpu .+ b
+    chain = init_markerchain(backend, 3, 2, 6, xv, line)
+    JustPIC.smooth_slopes!(chain, FT(deg2rad(5)))
+    @test isapprox(to_cpu(chain.h_vertices), line; atol = tol, rtol = tol)
+
+    # each smoothed vertex is the average of itself and its neighbors' interpolant
+    h = FT[0, 0.3, -0.1, 0.4, 0, 0.2, -0.3, 0.1]
+    copyto!(chain.h_vertices, TA(backend)(h))
+    JustPIC.smooth_slopes!(chain, FT(deg2rad(1)))
+    x = xv_cpu
+    expected = [
+        i in (1, n) ? h[i] :
+            (h[i] + h[i - 1] + (x[i] - x[i - 1]) / (x[i + 1] - x[i - 1]) * (h[i + 1] - h[i - 1])) / 2
+            for i in 1:n
+    ]
+    @test isapprox(to_cpu(chain.h_vertices), expected; atol = tol, rtol = tol)
+
+    # the column fits recover a straight chain at the vertices
+    chain = init_markerchain(backend, 3, 2, 6, xv, line)
+    fill!(chain.h_vertices, zero(FT))
+    compute_topography_vertex!(chain)
+    @test isapprox(to_cpu(chain.h_vertices), line; atol = tol, rtol = tol)
 end
 
 @testset "MarkerChain interpolation helpers 2D" begin
@@ -1184,5 +1301,164 @@ end
     for j in axes(vy, 2), i in axes(vy, 1)
         expected = markerchain_rock_fraction(h0, slope, xv[i], xv[i + 1], bottom(j), top(j))
         @test isapprox(vy[i, j], expected; atol, rtol = atol)
+    end
+end
+
+@testset "MarkerChain periodic x 2D ($method)" for method in (RungeKutta2(), RungeKutta4())
+    n = 17
+    xv, yv, grid_vx, grid_vy = markerchain_velocity_grid(n)
+    grid_vi = grid_vx, grid_vy
+    grid = xv, yv
+    dx = xv[2] - xv[1]
+    xvi = TA(backend)(collect(xv)), TA(backend)(collect(yv))
+    dxi = dx, yv[2] - yv[1]
+    tol = FT === Float32 ? 1.0f-5 : 1.0e-10
+
+    # periodic in x, with slopes steep enough near the seam to trigger the slope smoothing
+    profile(shift) = [FT(0.5) + FT(0.3) * sinpi(2 * (x - FT(0.1) - shift * dx)) for x in xv]
+    unique_vertices(h) = h[1:(end - 1)]
+
+    # uniform vx, and a vy periodic in x, translated by `shift` cells
+    function periodic_velocity(vx, shift)
+        Vx = fill(vx, length(grid_vx[1]), length(grid_vx[2]))
+        Vy = [FT(0.05) * sinpi(2 * (x - shift * dx)) for x in grid_vy[1], _ in grid_vy[2]]
+        return TA(backend)(Vx), TA(backend)(Vy)
+    end
+
+    function advect(h0, V, dt; kwargs...)
+        chain = init_markerchain(backend, 3, 2, 6, xv, FT(0))
+        fill_chain_from_vertices!(chain, TA(backend)(h0))
+        semilagrangian_advection_markerchain!(chain, method, V, grid_vi, grid, dt; periodic_1 = true, kwargs...)
+        assert_chain_invariants(chain)
+        return to_cpu(chain.h_vertices)
+    end
+
+    # a uniform flow over a whole number of cells carries the surface that many cells across
+    # the seam: every advected vertex lands on a grid vertex
+    k, vx = 3, FT(0.25)
+    h0 = profile(0)
+    V = constant_markerchain_velocity(grid_vx, grid_vy, vx, FT(0))
+    h = advect(h0, V, k * dx / vx; max_slope_angle = nothing)
+    expected = circshift(unique_vertices(h0), k)
+    @test isapprox(unique_vertices(h), expected; atol = tol, rtol = tol)
+    @test h[end] == h[1]
+
+    # A leftward shift of 2.3 cells, through a vy that varies in x, with slope smoothing:
+    # translating the surface and the flow by `m` cells gives the step's result translated by
+    # `m` cells, the seam included. The midpoint stage of the first vertex lies beyond the
+    # ghost column, where only a wrapped position samples the right velocity.
+    m, dt = 5, FT(2.3) * dx / vx
+    a = advect(profile(0), periodic_velocity(-vx, 0), dt)
+    b = advect(profile(m), periodic_velocity(-vx, m), dt)
+    @test a[end] == a[1] && b[end] == b[1]
+    @test isapprox(circshift(unique_vertices(a), m), unique_vertices(b); atol = tol, rtol = tol)
+    @test chain_mean(a) ≈ chain_mean(profile(0))
+
+    # rock fractions: the two seam planes carry one control volume, and the fractions
+    # translate with the surface
+    make_ratios() = (
+        center = TA(backend)(zeros(FT, n - 1, n - 1)),
+        vertex = TA(backend)(zeros(FT, n, n)),
+        Vx = TA(backend)(zeros(FT, n, n - 1)),
+        Vy = TA(backend)(zeros(FT, n - 1, n)),
+    )
+    function fractions(h)
+        chain = init_markerchain(backend, 3, 2, 6, xv, FT(0))
+        fill_chain_from_vertices!(chain, TA(backend)(h))
+        ratios = make_ratios()
+        compute_rock_fraction!(ratios, chain, xvi, dxi; periodic_1 = true)
+        return map(to_cpu, ratios)
+    end
+    ra, rb = fractions(profile(0)), fractions(profile(m))
+    for f in (ra.vertex, ra.Vx)
+        @test f[1, :] == f[end, :]
+    end
+    for name in (:vertex, :Vx)
+        @test isapprox(
+            circshift(getproperty(ra, name)[1:(end - 1), :], (m, 0)), getproperty(rb, name)[1:(end - 1), :];
+            atol = tol, rtol = tol
+        )
+    end
+    for name in (:center, :Vy)
+        @test isapprox(circshift(getproperty(ra, name), (m, 0)), getproperty(rb, name); atol = tol, rtol = tol)
+    end
+end
+
+@testset "MarkerChain periodic refined seam 2D" begin
+    n = 9
+    xv = markerchain_graded_grid(n)
+    yv = reverse(one(FT) .- markerchain_graded_grid(n))
+    dx, dy = diff(xv), diff(yv)
+    h = FT(0.5) .+ FT(0.2) .* sinpi.(2 .* xv)
+    h[end] = h[1]
+    chain = init_markerchain(backend, 3, 2, 6, TA(backend)(xv), FT(0))
+    fill_chain_from_vertices!(chain, TA(backend)(h))
+    ratios = (
+        center = TA(backend)(zeros(FT, n - 1, n - 1)),
+        vertex = TA(backend)(zeros(FT, n, n)),
+        Vx = TA(backend)(zeros(FT, n, n - 1)),
+        Vy = TA(backend)(zeros(FT, n - 1, n)),
+    )
+    compute_rock_fraction!(ratios, chain, map(x -> TA(backend)(x), (xv, yv)), map(x -> TA(backend)(x), (dx, dy)); periodic_1 = true)
+    atol = FT === Float32 ? 1.0f-4 : 1.0e-9
+    # Integrate the two seam halves independently; their widths differ on this grid.
+    sl = (h[1] - h[end - 1]) / dx[end]
+    sr = (h[2] - h[1]) / dx[1]
+    seam_fraction(y0, y1) = (
+        dx[end] * markerchain_rock_fraction(h[1], sl, -dx[end] / 2, FT(0), y0, y1) +
+            dx[1] * markerchain_rock_fraction(h[1], sr, FT(0), dx[1] / 2, y0, y1)
+    ) / (dx[end] + dx[1])
+    vx, vertex = to_cpu(ratios.Vx), to_cpu(ratios.vertex)
+    for j in 1:(n - 1)
+        @test isapprox(vx[1, j], seam_fraction(yv[j], yv[j + 1]); atol, rtol = atol)
+    end
+    for j in 1:n
+        y0 = j == 1 ? yv[j] : yv[j] - dy[j - 1] / 2
+        y1 = j == n ? yv[j] : yv[j] + dy[j] / 2
+        @test isapprox(vertex[1, j], seam_fraction(y0, y1); atol, rtol = atol)
+    end
+    @test vx[1, :] == vx[end, :]
+    @test vertex[1, :] == vertex[end, :]
+    for f in ratios
+        @test all(x -> isfinite(x) && 0 ≤ x ≤ 1, to_cpu(f))
+    end
+end
+
+@testset "MarkerChain periodic full rotation 2D ($method)" for method in (RungeKutta2(), RungeKutta4())
+    n = 17
+    xv, yv, grid_vx, grid_vy = markerchain_velocity_grid(n)
+    h = FT(0.5) .+ FT(0.1) .* sinpi.(2 .* collect(xv))
+    h[end] = h[1]
+    chain = init_markerchain(backend, 3, 2, 6, xv, FT(0))
+    fill_chain_from_vertices!(chain, TA(backend)(h))
+    V = constant_markerchain_velocity(grid_vx, grid_vy, FT(1), FT(0))
+    dt = xv[2] - xv[1]
+    for _ in 1:(n - 1)
+        semilagrangian_advection_markerchain!(chain, method, V, (grid_vx, grid_vy), (xv, yv), dt; periodic_1 = true, max_slope_angle = nothing)
+        @test to_cpu(chain.h_vertices)[1] == to_cpu(chain.h_vertices)[end]
+    end
+    @test to_cpu(chain.h_vertices) ≈ h
+    assert_chain_invariants(chain)
+end
+
+# A sparse inner column resamples by interpolating toward its neighbors' end markers; an empty
+# neighbor has none, and the new markers must still get finite heights.
+import JustPIC: CAI
+
+@testset "Resampling next to an empty column 2D" begin
+    xv = collect(range(0.0, 1.0, length = 9))
+    for (empty, fractions) in ((5, (0.05, 0.1)), (3, (0.9, 0.95)))
+        chain = init_markerchain(CPU, 4, 3, 8, xv, 0.4)
+        (; coords, index) = chain
+        for (column, kept) in ((empty, ()), (4, fractions)), ip in 1:8
+            active = ip ≤ length(kept)
+            CAI.@index index[ip, column] = active
+            CAI.@index coords[1][ip, column] = active ? xv[4] + kept[ip] * (xv[5] - xv[4]) : NaN
+            CAI.@index coords[2][ip, column] = active ? 0.4 : NaN
+        end
+        resample!(chain)
+        heights = [CAI.@index(coords[2][ip, 4]) for ip in 1:8 if CAI.@index(index[ip, 4])]
+        @test length(heights) == 3
+        @test all(≈(0.4), heights)
     end
 end

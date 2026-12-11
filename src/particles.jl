@@ -1,3 +1,9 @@
+"""
+    AbstractParticles
+
+Supertype of the JustPIC containers: [`Particles`](@ref), [`PassiveMarkers`](@ref),
+[`MarkerChain`](@ref), [`MarkerSurface`](@ref), and [`PhaseRatios`](@ref).
+"""
 abstract type AbstractParticles end
 
 """
@@ -52,6 +58,19 @@ function Particles(coords, index::CPUCellArray, nxcell, max_xcell, min_xcell, np
 end
 
 """
+    ChainHalo
+
+MPI exchange context of a [`MarkerChain`](@ref), built by [`chain_halo`](@ref).
+It holds the 2D rank topology and the communicators of this rank's x-row and
+y-column.
+"""
+struct ChainHalo
+    topology::HaloGrids.Topology{2}
+    xrow::MPI.Comm
+    ycol::MPI.Comm
+end
+
+"""
     MarkerChain{Backend,N,I,T1,T2,T3,TV} <: AbstractParticles
 
 Container for a 2D marker chain used to represent a free surface or topographic
@@ -74,6 +93,7 @@ and a boolean occupancy mask marks which are live.
 - `index::T3`: per-slot occupancy mask (`true` ⟺ the matching `coords` slot is live).
 - `min_xcell`, `max_xcell::I`: the minimum and maximum number of markers allowed per
   column; `resample!` refills depleted columns back up to `min_xcell`.
+- `halo::Union{Nothing, ChainHalo}`: MPI exchange context, `nothing` in serial runs.
 
 # Invariants
 - A slot is live iff its mask entry is `true`; live slots have finite coordinates and
@@ -95,6 +115,7 @@ struct MarkerChain{Backend, N, I, T1, T2, T3, TV} <: AbstractParticles
     index::T3
     max_xcell::I
     min_xcell::I
+    halo::Union{Nothing, ChainHalo}
 
     function MarkerChain(
             ::Type{B},
@@ -106,6 +127,7 @@ struct MarkerChain{Backend, N, I, T1, T2, T3, TV} <: AbstractParticles
             index::T3,
             max_xcell::I,
             min_xcell::I,
+            halo = nothing,
         ) where {B, N, I, T2, T3, TV}
         T1 = eltype(coords)
         return new{B, N, I, T1, T2, T3, TV}(
@@ -117,6 +139,7 @@ struct MarkerChain{Backend, N, I, T1, T2, T3, TV} <: AbstractParticles
             index,
             max_xcell,
             min_xcell,
+            halo,
         )
     end
 end
@@ -146,14 +169,13 @@ end
     SurfaceHalo
 
 MPI exchange context of a [`MarkerSurface`](@ref), built by [`surface_halo`](@ref).
-It holds the 3D rank topology, the x/y plane grids for nodal and cell-centered
-surface arrays, the z-column communicator and the number of lines neighbouring
-ranks share in x and y for nodal arrays.
+It holds the 3D rank topology, the x/y plane grid shared by nodal and
+cell-centered surface arrays, the z-column communicator and the number of lines
+neighbouring ranks share in x and y for nodal arrays.
 """
 struct SurfaceHalo
-    topology::HaloArrays.Topology{3}
-    nodal::HaloArrays.Grid{2}
-    cell::HaloArrays.Grid{2}
+    topology::HaloGrids.Topology{3}
+    grid::HaloGrids.Grid{2}
     zcomm::MPI.Comm
     overlaps::NTuple{2, Int}
 end
@@ -358,12 +380,11 @@ shifted or nonzero-origin grids defined by a coordinate vector `xv`.
 For tuple-valued coordinates, the tuple overload returns one cell index per
 dimension.
 """
-# @inline cell_index(xᵢ::T, dxᵢ::T) where {T} = abs(Int(xᵢ ÷ dxᵢ)) + 1
-# `unsafe_trunc` avoids the throwing `Int(::AbstractFloat)` conversion: the throw
+@inline cell_index(xᵢ::T, dxᵢ::T) where {T} = abs(unsafe_trunc(Int, trunc(xᵢ / dxᵢ))) + 1
+# `unsafe_trunc` above avoids the throwing `Int(::AbstractFloat)` conversion: the throw
 # path boxes the float argument into an `InexactError`, which GPUs without
 # `Float64`/exception support (Metal) cannot compile. For in-grid particles the
 # quotient is a small finite value, so the result is identical to `Int(trunc(·))`.
-@inline cell_index(xᵢ::T, dxᵢ::T) where {T} = abs(unsafe_trunc(Int, trunc(xᵢ / dxᵢ))) + 1
 @inline cell_index(xᵢ::T, xvᵢ::AbstractVector{T}) where {T} =
     cell_index(xᵢ, xvᵢ, abs(xvᵢ[2] - xvᵢ[1]))
 

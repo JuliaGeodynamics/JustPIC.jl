@@ -1,5 +1,12 @@
 ## Kernels to compute phase ratios at the centers
 
+"""
+    phase_ratios_center!(phase_ratios, particles, phases)
+
+Recompute `phase_ratios.center`, the phase fractions at cell centers, from the
+particle phase labels `phases`. [`update_phase_ratios!`](@ref) updates every location
+at once.
+"""
 function phase_ratios_center!(phase_ratios::JustPIC.PhaseRatios, particles, phases)
     check_phase_ratio_inputs(phase_ratios, particles, phases)
     return _phase_ratios_center!(phase_ratios, particles, phases)
@@ -26,9 +33,7 @@ end
     # index corresponding to the cell center
     cell_center = ntuple(i -> xci[i][I_inner[i]], Val(N))
     # phase ratios weights (∑w = 1.0)
-    w = phase_ratio_weights(
-        getindex.(pxi, I_inner...), phases[I_inner...], cell_center, di, nphases(ratio_centers)
-    )
+    w = phase_ratio_weights(pxi, phases, I_inner, cell_center, di, nphases(ratio_centers))
     # update phase ratios array
     for k in 1:numphases(ratio_centers)
         CAI.@index ratio_centers[k, I...] = w[k]

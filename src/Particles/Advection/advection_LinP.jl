@@ -90,6 +90,7 @@ end
     ) where {N, F}
     I = @index(Global, NTuple)
     I_inner = I .+ 1
+    cached_grid = cache_cell_nodes(grid, I_inner)
 
     # iterate over particles in the I-th cell
     for ipart in cellaxes(index)
@@ -99,13 +100,11 @@ end
         pᵢ = get_particle_coords(p, ipart, I_inner...)
         # advect particle
         pᵢ_new = advect_particle(
-            method, pᵢ, V, grid, local_limits, dxi, dt, interpolation_fn, I_inner,
+            method, pᵢ, V, cached_grid, local_limits, dxi, dt, interpolation_fn, I_inner,
             periodicity, domain_limits
         )
         # update particle coordinates
-        for k in 1:N
-            CAI.@index p[k][ipart, I_inner...] = pᵢ_new[k]
-        end
+        fill_particle!(p, pᵢ_new, ipart, I_inner)
     end
 end
 
@@ -141,8 +140,8 @@ end
         # interpolate velocity to pressure nodes
         FP = interpolate_V_to_P(F, xci, p_i, dxi, Val(N), indices...)
         # FP    = Fi
-        xci_P = correct_xci_to_pressure_point(xci, p_i, dxi, Val(N))
-        tP = normalize_coordinates(p_i, xci_P, dxi)
+        xci_P, dxi_P = pressure_cell(xci, dxi, p_i, xi_vx[N], indices[N], Val(N))
+        tP = normalize_coordinates(p_i, xci_P, dxi_P)
         # Interpolate field F from pressure node onto particle
         VP = lerp(FP, tP)
         A = convert(eltype(F), 2 / 3)
@@ -166,40 +165,15 @@ end
 #  x------□------x------□------x------□------x
 #     (x-1/2,y)       (i,j)       (x+1/2,y)
 
-# 2D corner correction for x-dim
-@inline function correct_xci_to_pressure_point(
-        xci::NTuple{2}, pxi::NTuple{2}, dxi::NTuple{2}, ::Val{1}
-    )
-    offset = 1 - 2 * (pxi[1] < xci[1] + dxi[1] / 2)
-    return xci[1] + offset * dxi[1] / 2, xci[2]
-end
-# 2D corner correction for y-dim
-@inline function correct_xci_to_pressure_point(
-        xci::NTuple{2}, pxi::NTuple{2}, dxi::NTuple{2}, ::Val{2}
-    )
-    offset = 1 - 2 * (pxi[2] < xci[2] + dxi[2] / 2)
-    return xci[1], xci[2] + offset * dxi[2] / 2
-end
-# 3D corner correction for x-dim
-@inline function correct_xci_to_pressure_point(
-        xci::NTuple{3}, pxi::NTuple{3}, dxi::NTuple{3}, ::Val{1}
-    )
-    offset = 1 - 2 * (pxi[1] < xci[1] + dxi[1] / 2)
-    return xci[1] + offset * dxi[1] / 2, xci[2], xci[3]
-end
-# 3D corner correction for y-dim
-@inline function correct_xci_to_pressure_point(
-        xci::NTuple{3}, pxi::NTuple{3}, dxi::NTuple{3}, ::Val{2}
-    )
-    offset = 1 - 2 * (pxi[2] < xci[2] + dxi[2] / 2)
-    return xci[1], xci[2] + offset * dxi[2] / 2, xci[3]
-end
-# 3D corner correction for z-dim
-@inline function correct_xci_to_pressure_point(
-        xci::NTuple{3}, pxi::NTuple{3}, dxi::NTuple{3}, ::Val{3}
-    )
-    offset = 1 - 2 * (pxi[3] < xci[3] + dxi[3] / 2)
-    return xci[1], xci[2], xci[3] + offset * dxi[3] / 2
+# Corner and widths of the pressure cell whose nodes `interpolate_V_to_P` reads. Along `D`
+# these nodes are the midpoints of the velocity nodes `i - 1, i` and `i, i + 1`, with `i`
+# shifted by `offset_LinP` as in `interpolate_V_to_P`; on a refined grid the cell is not a
+# shifted copy of the velocity cell.
+@inline function pressure_cell(xci::NTuple{N}, dxi::NTuple{N}, p, x, i, ::Val{D}) where {N, D}
+    i += offset_LinP(xci[D], p[D], dxi[D])
+    lower = (x[i - 1] + x[i]) / 2
+    width = (x[i + 1] - x[i - 1]) / 2
+    return Base.setindex(xci, lower, D), Base.setindex(dxi, width, D)
 end
 
 @generated function corner_field_nodes_LinP(
@@ -289,62 +263,63 @@ function interpolate_V_to_P(F, xi_corner, xi_particle, dxi, ::Val{N}, i, j, k) w
     offsetᵢ, offsetⱼ, offsetₖ = augment_offset(VN)
 
     # velocity at velocity corners
-    F000 = F[
+    # Clamped indices are valid; redundant bounds checks stall Metal's RK4 shader compilation.
+    F000 = @inbounds F[
         clamp(i + offsetᵢ[1][1], 1, nx),
         clamp(j + offsetⱼ[1][1], 1, ny),
         clamp(k + offsetₖ[1][1], 1, nz),
     ]
-    F100 = F[
+    F100 = @inbounds F[
         clamp(i + offsetᵢ[1][2], 1, nx),
         clamp(j + offsetⱼ[1][2], 1, ny),
         clamp(k + offsetₖ[1][2], 1, nz),
     ]
-    F200 = F[
+    F200 = @inbounds F[
         clamp(i + offsetᵢ[1][3], 1, nx),
         clamp(j + offsetⱼ[1][3], 1, ny),
         clamp(k + offsetₖ[1][3], 1, nz),
     ]
-    F010 = F[
+    F010 = @inbounds F[
         clamp(i + offsetᵢ[2][1], 1, nx),
         clamp(j + offsetⱼ[2][1], 1, ny),
         clamp(k + offsetₖ[2][1], 1, nz),
     ]
-    F110 = F[
+    F110 = @inbounds F[
         clamp(i + offsetᵢ[2][2], 1, nx),
         clamp(j + offsetⱼ[2][2], 1, ny),
         clamp(k + offsetₖ[2][2], 1, nz),
     ]
-    F210 = F[
+    F210 = @inbounds F[
         clamp(i + offsetᵢ[2][3], 1, nx),
         clamp(j + offsetⱼ[2][3], 1, ny),
         clamp(k + offsetₖ[2][3], 1, nz),
     ]
-    F001 = F[
+    F001 = @inbounds F[
         clamp(i + offsetᵢ[3][1], 1, nx),
         clamp(j + offsetⱼ[1][1], 1, ny),
         clamp(k + offsetₖ[3][1], 1, nz),
     ]
-    F101 = F[
+    F101 = @inbounds F[
         clamp(i + offsetᵢ[3][2], 1, nx),
         clamp(j + offsetⱼ[1][2], 1, ny),
         clamp(k + offsetₖ[3][2], 1, nz),
     ]
-    F201 = F[
+    F201 = @inbounds F[
         clamp(i + offsetᵢ[3][3], 1, nx),
         clamp(j + offsetⱼ[1][3], 1, ny),
         clamp(k + offsetₖ[3][3], 1, nz),
     ]
-    F011 = F[
+    F011 = @inbounds F[
         clamp(i + offsetᵢ[4][1], 1, nx),
         clamp(j + offsetⱼ[2][1], 1, ny),
         clamp(k + offsetₖ[4][1], 1, nz),
     ]
-    F111 = F[
+    F111 = @inbounds F[
         clamp(i + offsetᵢ[4][2], 1, nx),
         clamp(j + offsetⱼ[2][2], 1, ny),
         clamp(k + offsetₖ[4][2], 1, nz),
     ]
-    F211 = F[
+    F211 = @inbounds F[
         clamp(i + offsetᵢ[4][3], 1, nx),
         clamp(j + offsetⱼ[2][3], 1, ny),
         clamp(k + offsetₖ[4][3], 1, nz),
@@ -363,7 +338,8 @@ function interpolate_V_to_P(F, xi_corner, xi_particle, dxi, ::Val{N}, i, j, k) w
     # to keep things consistent
     # due to the indexing convection
     @inline swap_F(F, ::Val{1}) = F
-    @inline swap_F(F, ::Val{N}) where {N} = F[1], F[3], F[2], F[4], F[5], F[7], F[6], F[8]
+    @inline swap_F(F, ::Val{2}) = F[1], F[3], F[2], F[4], F[5], F[7], F[6], F[8]
+    @inline swap_F(F, ::Val{3}) = F[1], F[5], F[3], F[7], F[2], F[6], F[4], F[8]
     F_av = swap_F(
         (F000_av, F100_av, F010_av, F110_av, F001_av, F101_av, F011_av, F111_av), VN
     )

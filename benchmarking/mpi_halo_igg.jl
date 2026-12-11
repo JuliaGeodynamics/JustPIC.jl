@@ -3,7 +3,7 @@ using MPI: MPI
 using ImplicitGlobalGrid
 using Printf, Statistics
 
-# Halo backend adapter: only this block differs between the IGG baseline and the HaloArrays branch.
+# Halo backend adapter: only this block differs between the IGG baseline and the HaloGrids branch.
 halo_name() = "igg"
 function halo_init(n)
     me, dims, = init_global_grid(n, n, n; init_MPI = !MPI.Initialized())

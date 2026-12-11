@@ -73,9 +73,14 @@ function _inject!(scheme, particles, phases, args, fields, grid, grid_center, di
     # Neighbor cells are read only through donor slots, and only non-donor slots of the
     # thread's own cell are written, so all cells run concurrently.
     donor = _copy(index)
+    ni = inner_size(index)
+    # PoCL needs (private memory × work-group size) of thread stack; its default groups of
+    # up to 4096 work-items overflow that stack for this kernel (#403, #413).
+    workgroupsize = ntuple(d -> ifelse(d == 1, 64, 1), Val(length(ni)))
     launch!(
-        ka_backend(index), inject_kernel!, inner_size(index),
-        scheme, phases, args, fields, layouts, coords, index, donor, grid, grid_center, di, di_center, min_xcell
+        ka_backend(index), inject_kernel!, ni,
+        scheme, phases, args, fields, layouts, coords, index, donor, grid, grid_center, di, di_center, min_xcell;
+        workgroupsize
     )
     return nothing
 end
@@ -96,12 +101,12 @@ end
     xvi_quadrants = quadrant_corners(corner_coordinate(grid, idx_cell), di_quadrant)
     # integer ceiling division: `a / b` is a Float64 divide, which Metal cannot do
     min_xQuadrant = cld(min_xcell, length(xvi_quadrants))
-    pcell = extract_particle_cell_coordinates(coords, idx_cell...)
+    # Read slots directly instead of caching whole cells as large static vectors.
     counts = map(xvi_quadrants) do vertex
         n = 0
         for i in cellaxes(index)
             (CAI.@index index[i, idx_cell...]) || continue
-            n += isincell(extract_particle_coordinates(pcell, i), vertex, di_quadrant)
+            n += isincell(get_particle_coords(coords, i, idx_cell...), vertex, di_quadrant)
         end
         n
     end
@@ -112,7 +117,7 @@ end
         particles_num ≥ min_xQuadrant && continue
         for i in cellaxes(index)
             !(CAI.@index index[i, idx_cell...]) || continue
-            p_new = new_particle(vertex, di_quadrant)
+            p_new = map(below, new_particle(vertex, di_quadrant), corner_coordinate(grid, idx_cell .+ 1))
             ip_donor, I_donor = nearest_donor(scheme, args, phases, coords, p_new, donor, idx_cell)
             iszero(ip_donor) && continue
             particles_num += 1
@@ -203,16 +208,27 @@ end
         Base.@nexprs $NF j -> begin
             F = fields[j]
             layout = layouts[j]
-            iscenter = isone(layout.iscenter)
-            idx = iscenter ? shifted_index(p_new, xci, idx_cell) : idx_cell
-            field_idx = clamp.(idx .- layout.offset, 1, size(F) .- 1)
-            grid_idx = field_idx .+ layout.offset
-            xi = iscenter ? grid_center : grid
-            spacing = iscenter ? (@dxi(dxi_center, grid_idx...)) : di
-            corners = field_corners(F, field_idx)
-            value = _grid2particle(p_new, xi, spacing, corners, grid_idx)
-            lower, upper = extrema(corners)
-            CAI.@index args[j][ip, idx_cell...] = clamp(value, lower, upper)
+            if isone(layout.iscenter)
+                idx = shifted_index(p_new, xci, idx_cell)
+                field_idx = clamp.(idx .- layout.offset, 1, size(F) .- 1)
+                grid_idx = field_idx .+ layout.offset
+                xi = grid_center
+                spacing = @dxi(dxi_center, grid_idx...)
+                corners = field_corners(F, field_idx)
+                value = _grid2particle(p_new, xi, spacing, corners, grid_idx)
+                lower, upper = extrema(corners)
+                CAI.@index args[j][ip, idx_cell...] = clamp(value, lower, upper)
+            else
+                idx = idx_cell
+                field_idx = clamp.(idx .- layout.offset, 1, size(F) .- 1)
+                grid_idx = field_idx .+ layout.offset
+                xi = grid
+                spacing = di
+                corners = field_corners(F, field_idx)
+                value = _grid2particle(p_new, xi, spacing, corners, grid_idx)
+                lower, upper = extrema(corners)
+                CAI.@index args[j][ip, idx_cell...] = clamp(value, lower, upper)
+            end
         end
         nothing
     end

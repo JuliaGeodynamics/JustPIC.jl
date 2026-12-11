@@ -70,8 +70,10 @@ function resample_cell!(
                     h_vertices[I], h_vertices[I + 1]
                 )
             elseif 1 < I < length(index)
-                # inner cells; this is true (ncells-2) consecutive times
-                interp1D_inner(xq, x_cell, y_cell, coords_read, I)
+                # inner cells; an empty neighbor column gives NaN, so extrapolate from this
+                # column's markers as in the first and last cells
+                y = interp1D_inner(xq, x_cell, y_cell, coords_read, I)
+                isnan(y) ? interp1D_extremas(xq, x_cell, y_cell) : y
             else
                 # first and last cells
                 interp1D_extremas(xq, x_cell, y_cell)

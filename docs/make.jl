@@ -1,4 +1,3 @@
-pushfirst!(LOAD_PATH, joinpath(@__DIR__, ".."))
 using Documenter, DocumenterVitepress, JustPIC
 
 @info "Making documentation..."
@@ -39,9 +38,11 @@ makedocs(;
         "I/O" => "IO.md",
         "Mixed GPU/CPU" => "mixed_CPU_GPU.md",
         "Input validation" => "validation.md",
+        "Verification" => "verification.md",
         "Support matrix" => "support_matrix.md",
         "Public API" => "API.md",
         "Performance" => "performance.md",
+        "Publications" => "publications.md",
     ],
 )
 

@@ -11,10 +11,10 @@ velocity nodes, and in 3D also at edge-midpoint locations.
 - `particles`: particle container providing positions.
 - `phases`: per-particle phase labels.
 """
-# 2D version, shear stress defined at cell vertices
 function update_phase_ratios!(
         phase_ratios::JustPIC.PhaseRatios{B, T}, particles, phases
     ) where {B, T <: AbstractMatrix}
+    # 2D: shear stress is defined at cell vertices
     check_phase_ratio_inputs(phase_ratios, particles, phases)
     _phase_ratios_center!(phase_ratios, particles, phases)
     _phase_ratios_vertex!(phase_ratios, particles, phases)
@@ -44,18 +44,19 @@ end
 
 ## interpolation kernels
 
-function phase_ratio_weights(
-        pxi::NTuple{NP, Any}, ph::SVector{N1, T}, cell_center, di, ::Val{NC}
-    ) where {N1, NC, NP, T}
+# Read slots directly: caching whole cells overflows the small POCL worker stacks on Windows.
+@inline function phase_ratio_weights(
+        pxi::NTuple{N, Any}, phases, I::NTuple{N, Integer}, cell_center, di, ::Val{NC}
+    ) where {N, NC}
 
     # Initialize phase ratio weights
-    w = ntuple(_ -> zero(T), Val(NC))
+    w = ntuple(_ -> zero(eltype(eltype(phases))), Val(NC))
 
-    for i in eachindex(ph)
-        p = getindex.(pxi, i)
+    for ip in cellaxes(phases)
+        p = ntuple(i -> CAI.@index(pxi[i][ip, I...]), Val(N))
         isnan(first(p)) && continue
         x = @inline bilinear_weight(cell_center, p, di)
-        ph_local = ph[i]
+        ph_local = CAI.@index phases[ip, I...]
         # this is doing sum(w * δij(i, phase)), where δij is the Kronecker delta
         w = w .+ x .* ntuple(j -> (ph_local == j), Val(NC))
     end

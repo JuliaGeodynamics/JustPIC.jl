@@ -6,7 +6,7 @@ using JustPIC
 const backend = JustPIC.CPU # Options: JustPIC.CPU, CUDA.CUDABackend, AMDGPU.ROCBackend
 
 using GLMakie
-using HaloArrays: HaloArrays
+using HaloGrids: HaloGrids
 using MPI: MPI
 
 # Analytical flow solution
@@ -25,38 +25,38 @@ function main()
     n = 32
     nx = ny = nz = n - 1
     MPI.Initialized() || MPI.Init()
-    topo = HaloArrays.topology((0, 0, 0); periods = (false, false, false))
+    topo = HaloGrids.topology((0, 0, 0); periods = (false, false, false))
     me, dims = topo.rank, topo.dims
-    gcell = HaloArrays.grid(topo, (nx, ny, nz); origin_on_vertex = true)
-    fcell = HaloArrays.field(zeros(nx, ny, nz))
+    gcell = HaloGrids.grid(topo, (nx, ny, nz); origin_on_vertex = true)
+    fcell = HaloGrids.field(zeros(nx, ny, nz))
     Lx = Ly = Lz = 1.0
-    dxi = dx, dy, dz = Lx / (HaloArrays.nglobal(gcell, fcell, 1) - 1), Ly / (HaloArrays.nglobal(gcell, fcell, 2) - 1), Lz / (HaloArrays.nglobal(gcell, fcell, 3) - 1)
+    dxi = dx, dy, dz = Lx / (HaloGrids.nglobal(gcell, fcell, 1) - 1), Ly / (HaloGrids.nglobal(gcell, fcell, 2) - 1), Lz / (HaloGrids.nglobal(gcell, fcell, 3) - 1)
     # vertex arrays are one node larger than the base grid: 3 shared lines, origin shifted by -dx/2
-    gnode = HaloArrays.grid(topo, (n, n, n); origin = (-dx / 2, -dy / 2, -dz / 2), origin_on_vertex = true)
-    fnode = HaloArrays.field(zeros(n, n, n); overlaps = (3, 3, 3))
+    gnode = HaloGrids.grid(topo, (n, n, n); origin = (-dx / 2, -dy / 2, -dz / 2), origin_on_vertex = true)
+    fnode = HaloGrids.field(zeros(n, n, n); overlaps = (3, 3, 3))
     # halo of the particle cell arrays: one ghost cell per side, 4 shared lines
-    halo = HaloArrays.grid(topo, (nx + 2, ny + 2, nz + 2))
+    halo = HaloGrids.grid(topo, (nx + 2, ny + 2, nz + 2))
     # nodal vertices
     xvi = xv, yv, zv = let
         dummy = zeros(n, n, n)
-        xv = TA(backend)([HaloArrays.x_g(i, dx, gnode, fnode) for i in axes(dummy, 1)])
-        yv = TA(backend)([HaloArrays.y_g(i, dy, gnode, fnode) for i in axes(dummy, 2)])
-        zv = TA(backend)([HaloArrays.z_g(i, dz, gnode, fnode) for i in axes(dummy, 3)])
+        xv = TA(backend)([HaloGrids.x_g(i, dx, gnode, fnode) for i in axes(dummy, 1)])
+        yv = TA(backend)([HaloGrids.y_g(i, dy, gnode, fnode) for i in axes(dummy, 2)])
+        zv = TA(backend)([HaloGrids.z_g(i, dz, gnode, fnode) for i in axes(dummy, 3)])
         xv, yv, zv
     end
     # nodal centers
     xci = xc, yc, zc = let
         dummy = zeros(nx, ny, nz)
-        xc = TA(backend)([HaloArrays.x_g(i, dx, gcell, fcell) for i in axes(dummy, 1)])
-        yc = TA(backend)([HaloArrays.y_g(i, dy, gcell, fcell) for i in axes(dummy, 2)])
-        zc = TA(backend)([HaloArrays.z_g(i, dz, gcell, fcell) for i in axes(dummy, 3)])
+        xc = TA(backend)([HaloGrids.x_g(i, dx, gcell, fcell) for i in axes(dummy, 1)])
+        yc = TA(backend)([HaloGrids.y_g(i, dy, gcell, fcell) for i in axes(dummy, 2)])
+        zc = TA(backend)([HaloGrids.z_g(i, dz, gcell, fcell) for i in axes(dummy, 3)])
         xc, yc, zc
     end
 
     # staggered grid for the velocity components
-    grid_vx = xv, add_ghost_nodes(yc, dy, (0.0, Ly)), add_ghost_nodes(zc, dz, (0.0, Lz))
-    grid_vy = add_ghost_nodes(xc, dx, (0.0, Lx)), yv, add_ghost_nodes(zc, dz, (0.0, Lz))
-    grid_vz = add_ghost_nodes(xc, dx, (0.0, Lx)), add_ghost_nodes(yc, dy, (0.0, Ly)), zv
+    grid_vx = xv, add_ghost_nodes(yc, dy), add_ghost_nodes(zc, dz)
+    grid_vy = add_ghost_nodes(xc, dx), yv, add_ghost_nodes(zc, dz)
+    grid_vz = add_ghost_nodes(xc, dx), add_ghost_nodes(yc, dy), zv
     grid_vel = grid_vx, grid_vy, grid_vz
 
     particles = init_particles(
@@ -101,7 +101,7 @@ function main()
         particle2grid!(T, pT, particles)
 
         @views T_nohalo .= T[2:(end - 1), 2:(end - 1), 2:(end - 1)]
-        HaloArrays.gather!(Array(T_nohalo), T_v, topo)
+        HaloGrids.gather!(Array(T_nohalo), T_v, topo)
 
         if me == 0 && iter % 10 == 0
             x_global = LinRange(0, Lx, size(T_v, 1))

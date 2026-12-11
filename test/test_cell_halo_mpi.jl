@@ -1,4 +1,4 @@
-# Multi-rank MPI test for `update_cell_halo!` on HaloArrays grids.
+# Multi-rank MPI test for `update_cell_halo!` on HaloGrids grids.
 #
 # Not part of the default `runtests()`; launch explicitly with, e.g.:
 #
@@ -9,16 +9,16 @@
 # and checks that after the exchange every halo line holds the neighbour's value
 # while all other lines are untouched.
 
-using MPI, HaloArrays, JustPIC, CellArrays, StaticArrays, Test
+using MPI, HaloGrids, JustPIC, CellArrays, StaticArrays, Test
 
 MPI.Initialized() || MPI.Init()
 const overlap = JustPIC.PARTICLE_HALO_OVERLAP
 
 function check_decomposition(dims_request, periods, nx)
     N = length(dims_request)
-    topo = HaloArrays.topology(dims_request; periods)
+    topo = HaloGrids.topology(dims_request; periods)
     ni = ntuple(_ -> nx + 2, N)
-    halo = HaloArrays.grid(topo, ni)
+    halo = HaloGrids.grid(topo, ni)
     ng = ntuple(d -> topo.dims[d] * (ni[d] - overlap) + (periods[d] ? 0 : overlap), N)
 
     # global index of local line i along d; periodic runs wrap into 1:ng
@@ -39,9 +39,10 @@ function check_decomposition(dims_request, periods, nx)
         A[I] = SVector(v, 2v)
         B[I] = SVector(isodd(round(Int, v)), true)
     end
-    # Halo lines hold garbage before the exchange
-    for d in 1:N, side in (1, ni[d])
-        for I in CartesianIndices(ntuple(k -> k == d ? (side:side) : (1:ni[k]), N))
+    # Halo lines (half the overlap on each side) hold garbage before the exchange
+    hw = overlap ÷ 2
+    for d in 1:N, side in (1:hw, (ni[d] - hw + 1):ni[d])
+        for I in CartesianIndices(ntuple(k -> k == d ? side : (1:ni[k]), N))
             A[I] = SVector(NaN, NaN)
             B[I] = SVector(false, false)
         end
@@ -55,7 +56,7 @@ function check_decomposition(dims_request, periods, nx)
         on_physical_halo = any(1:N) do d
             has_lo = topo.coords[d] > 0 || periods[d]
             has_hi = topo.coords[d] < topo.dims[d] - 1 || periods[d]
-            (I[d] == 1 && !has_lo) || (I[d] == ni[d] && !has_hi)
+            (I[d] ≤ hw && !has_lo) || (I[d] > ni[d] - hw && !has_hi)
         end
         on_physical_halo && continue
         a = A[I]

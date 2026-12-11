@@ -6,7 +6,7 @@ using JustPIC
 const backend = JustPIC.CPU # Options: JustPIC.CPU, CUDA.CUDABackend, AMDGPU.ROCBackend
 
 using GLMakie
-using HaloArrays: HaloArrays
+using HaloGrids: HaloGrids
 using MPI: MPI
 
 # Analytical flow solution
@@ -32,28 +32,28 @@ function main()
     n = 64 # number of vertices
     nx = ny = n - 1
     MPI.Initialized() || MPI.Init()
-    topo = HaloArrays.topology((0, 0); periods = (false, false))
+    topo = HaloGrids.topology((0, 0); periods = (false, false))
     me, dims = topo.rank, topo.dims
-    gnode = HaloArrays.grid(topo, (n, n); origin_on_vertex = true)
-    fnode = HaloArrays.field(zeros(n, n))
+    gnode = HaloGrids.grid(topo, (n, n); origin_on_vertex = true)
+    fnode = HaloGrids.field(zeros(n, n))
     Lx = Ly = 1.0
-    dxi = dx, dy = Lx / (HaloArrays.nglobal(gnode, fnode, 1) - 1), Ly / (HaloArrays.nglobal(gnode, fnode, 2) - 1)
-    gcell = HaloArrays.grid(topo, (nx, ny); origin = (dx / 2, dy / 2), origin_on_vertex = true)
-    fcell = HaloArrays.field(zeros(nx, ny))
+    dxi = dx, dy = Lx / (HaloGrids.nglobal(gnode, fnode, 1) - 1), Ly / (HaloGrids.nglobal(gnode, fnode, 2) - 1)
+    gcell = HaloGrids.grid(topo, (nx, ny); origin = (dx / 2, dy / 2), origin_on_vertex = true)
+    fcell = HaloGrids.field(zeros(nx, ny))
     # halo of the particle cell arrays: one ghost cell per side, 3 lines shared with each neighbour
-    halo = HaloArrays.grid(topo, (nx + 2, ny + 2))
+    halo = HaloGrids.grid(topo, (nx + 2, ny + 2))
     # nodal vertices
     xvi = xv, yv = let
         dummy = zeros(n, n)
-        xv = [HaloArrays.x_g(i, dx, gnode, fnode) for i in axes(dummy, 1)]
-        yv = [HaloArrays.y_g(i, dy, gnode, fnode) for i in axes(dummy, 2)]
+        xv = [HaloGrids.x_g(i, dx, gnode, fnode) for i in axes(dummy, 1)]
+        yv = [HaloGrids.y_g(i, dy, gnode, fnode) for i in axes(dummy, 2)]
         LinRange(first(xv), last(xv), n), LinRange(first(yv), last(yv), n)
     end
     # nodal centers
     xci = xc, yc = let
         dummy = zeros(nx, ny)
-        xc = [HaloArrays.x_g(i, dx, gcell, fcell) for i in axes(dummy, 1)]
-        yc = [HaloArrays.y_g(i, dy, gcell, fcell) for i in axes(dummy, 2)]
+        xc = [HaloGrids.x_g(i, dx, gcell, fcell) for i in axes(dummy, 1)]
+        yc = [HaloGrids.y_g(i, dy, gcell, fcell) for i in axes(dummy, 2)]
         LinRange(first(xc), last(xc), nx), LinRange(first(yc), last(yc), ny)
     end
 
@@ -106,7 +106,7 @@ function main()
         particle2grid!(T, pT, particles)
 
         @views T_nohalo .= T[2:(end - 1), 2:(end - 1)]
-        HaloArrays.gather!(Array(T_nohalo), T_v, topo)
+        HaloGrids.gather!(Array(T_nohalo), T_v, topo)
 
         if me == 0 && iter % 1 == 0
             x_global = LinRange(0, Lx, size(T_v, 1))

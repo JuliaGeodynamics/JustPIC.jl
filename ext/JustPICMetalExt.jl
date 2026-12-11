@@ -107,6 +107,7 @@ function Metal.MtlArray(::Type{T}, chain::JustPIC.MarkerChain) where {T <: Numbe
         MtlArray(Bool, index),
         max_xcell,
         min_xcell,
+        chain.halo,
     )
 end
 
@@ -168,7 +169,7 @@ Metal.MtlArray(phase_ratios::JustPIC.PhaseRatios{MetalBackend}) = phase_ratios
 # Halo exchange
 # ---------------------------------------------------------------------------
 
-# HaloArrays has no Metal support. Stage the surface halo through host memory.
+# HaloGrids has no Metal support. Stage the surface halo through host memory.
 function JustPIC._surface_exchange!(grid, overlaps, fields::MtlArray...)
     host = Array.(fields)
     JustPIC._surface_exchange!(grid, overlaps, host...)
