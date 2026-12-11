@@ -4,7 +4,7 @@ using HaloGrids: HaloGrids
 using Printf, Statistics
 
 # Halo backend adapter: only this block differs between the IGG baseline (mpi_halo_igg.jl) and this file.
-halo_name() = "haloarrays"
+halo_name() = "halogrids"
 function halo_init(nb)
     MPI.Initialized() || MPI.Init()
     topo = HaloGrids.topology((0, 0, 0); periods = (false, false, false))
