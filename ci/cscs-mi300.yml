@@ -41,7 +41,6 @@ unit_test:
 #   script:
 #     - export MPICH_GPU_SUPPORT_ENABLED=0
 #     - export MPICH_GPU_IPC_ENABLED=0
-#     - export IGG_ROCMAWARE_MPI=0
 #     - echo "Preparing the test environment (single rank)"
 #     - srun -n 1 --uenv $UENV --view=default $JULIA --project=. -e '
 #         using Pkg;

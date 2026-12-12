@@ -18,7 +18,7 @@ export launch!, ka_backend
 
 include("validation.jl")
 
-include("CellArrays/ImplicitGlobalGrid.jl")
+include("CellArrays/HaloGrids.jl")
 export update_cell_halo!
 
 include("Advection/common.jl")
@@ -116,7 +116,7 @@ include("MarkerSurface/init.jl")
 export init_marker_surface, compute_avg_topo, set_topo_from_array!
 
 include("MarkerSurface/halo.jl")
-export update_surface_halo!
+export update_surface_halo!, surface_halo, SurfaceHalo, chain_halo, ChainHalo
 
 include("MarkerSurface/interp_velocity.jl")
 export interpolate_velocity_to_surface_vertices!

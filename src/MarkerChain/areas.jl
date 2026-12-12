@@ -15,20 +15,19 @@ With `periodic_1 = true` the x direction wraps: the control volumes of the first
 x-vertices (in `ratios.vertex` and `ratios.Vx`) are one volume that straddles the seam, made of
 the first and the last cell, and both ends get its fraction.
 
-Under an `ImplicitGlobalGrid` decomposition, `chain`, `xvi` and `dxi` are those of the
+For a chain built with a [`ChainHalo`](@ref), `chain`, `xvi` and `dxi` are those of the
 local subdomain, and the overlap entries of every field are exchanged with the
 neighboring ranks, so the fractions match those of the global grid. `periodic_1 = true`
 requires the x direction on a single rank.
 """
 function compute_rock_fraction!(ratios, chain::MarkerChain, xvi, dxi; periodic_1::Bool = false)
-    _check_periodic_chain(periodic_1)
+    _check_periodic_chain(chain.halo, periodic_1)
     compute_area_below_chain_centers!(ratios.center, chain, xvi, dxi)
     compute_area_below_chain_vertex!(ratios.vertex, chain, xvi, dxi, periodic_1)
     compute_area_below_chain_vx!(ratios.Vx, chain, xvi, dxi, periodic_1)
     compute_area_below_chain_vy!(ratios.Vy, chain, xvi, dxi)
     # the kernels treat the ends of the local arrays as domain boundaries
-    ImplicitGlobalGrid.grid_is_initialized() &&
-        update_halo!(ratios.center, ratios.vertex, ratios.Vx, ratios.Vy)
+    _update_rock_fraction_halo!(chain.halo, ratios)
     return nothing
 end
 

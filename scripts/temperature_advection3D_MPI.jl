@@ -6,7 +6,7 @@ using JustPIC
 const backend = JustPIC.CPU # Options: JustPIC.CPU, CUDA.CUDABackend, AMDGPU.ROCBackend
 
 using GLMakie
-using ImplicitGlobalGrid
+using HaloGrids: HaloGrids
 using MPI: MPI
 
 # Analytical flow solution
@@ -24,23 +24,32 @@ function main()
     nxcell, max_xcell, min_xcell = 25, 40, 15
     n = 32
     nx = ny = nz = n - 1
-    me, dims, = init_global_grid(n - 1, n - 1, n - 1; init_MPI = MPI.Initialized() ? false : true)
+    MPI.Initialized() || MPI.Init()
+    topo = HaloGrids.topology((0, 0, 0); periods = (false, false, false))
+    me, dims = topo.rank, topo.dims
+    gcell = HaloGrids.grid(topo, (nx, ny, nz); origin_on_vertex = true)
+    fcell = HaloGrids.field(zeros(nx, ny, nz))
     Lx = Ly = Lz = 1.0
-    dxi = dx, dy, dz = Lx / (nx_g() - 1), Ly / (ny_g() - 1), Lz / (nz_g() - 1)
+    dxi = dx, dy, dz = Lx / (HaloGrids.nglobal(gcell, fcell, 1) - 1), Ly / (HaloGrids.nglobal(gcell, fcell, 2) - 1), Lz / (HaloGrids.nglobal(gcell, fcell, 3) - 1)
+    # vertex arrays are one node larger than the base grid: 3 shared lines, origin shifted by -dx/2
+    gnode = HaloGrids.grid(topo, (n, n, n); origin = (-dx / 2, -dy / 2, -dz / 2), origin_on_vertex = true)
+    fnode = HaloGrids.field(zeros(n, n, n); overlaps = (3, 3, 3))
+    # halo of the particle cell arrays: one ghost cell per side, 4 shared lines
+    halo = HaloGrids.grid(topo, (nx + 2, ny + 2, nz + 2))
     # nodal vertices
     xvi = xv, yv, zv = let
         dummy = zeros(n, n, n)
-        xv = TA(backend)([x_g(i, dx, dummy) for i in axes(dummy, 1)])
-        yv = TA(backend)([y_g(i, dy, dummy) for i in axes(dummy, 2)])
-        zv = TA(backend)([z_g(i, dz, dummy) for i in axes(dummy, 3)])
+        xv = TA(backend)([HaloGrids.x_g(i, dx, gnode, fnode) for i in axes(dummy, 1)])
+        yv = TA(backend)([HaloGrids.y_g(i, dy, gnode, fnode) for i in axes(dummy, 2)])
+        zv = TA(backend)([HaloGrids.z_g(i, dz, gnode, fnode) for i in axes(dummy, 3)])
         xv, yv, zv
     end
     # nodal centers
     xci = xc, yc, zc = let
         dummy = zeros(nx, ny, nz)
-        xc = TA(backend)([x_g(i, dx, dummy) for i in axes(dummy, 1)])
-        yc = TA(backend)([y_g(i, dy, dummy) for i in axes(dummy, 2)])
-        zc = TA(backend)([z_g(i, dz, dummy) for i in axes(dummy, 3)])
+        xc = TA(backend)([HaloGrids.x_g(i, dx, gcell, fcell) for i in axes(dummy, 1)])
+        yc = TA(backend)([HaloGrids.y_g(i, dy, gcell, fcell) for i in axes(dummy, 2)])
+        zc = TA(backend)([HaloGrids.z_g(i, dz, gcell, fcell) for i in axes(dummy, 3)])
         xc, yc, zc
     end
 
@@ -84,7 +93,7 @@ function main()
         advection!(particles, RungeKutta2(), V, dt)
 
         # update halos
-        update_cell_halo!(particles.coords..., particle_args..., particles.index)
+        update_cell_halo!(halo, particles.coords..., particle_args..., particles.index)
 
         # shuffle particles
         move_particles!(particles, particle_args)
@@ -92,7 +101,7 @@ function main()
         particle2grid!(T, pT, particles)
 
         @views T_nohalo .= T[2:(end - 1), 2:(end - 1), 2:(end - 1)]
-        gather!(T_nohalo, T_v)
+        HaloGrids.gather!(Array(T_nohalo), T_v, topo)
 
         if me == 0 && iter % 10 == 0
             x_global = LinRange(0, Lx, size(T_v, 1))
@@ -103,7 +112,7 @@ function main()
 
     end
 
-    return finalize_global_grid()
+    return nothing
 
 end
 

@@ -87,6 +87,7 @@ function AMDGPU.ROCArray(::Type{T}, chain::JustPIC.MarkerChain) where {T <: Numb
         ROCArray(Bool, index),
         max_xcell,
         min_xcell,
+        chain.halo,
     )
 end
 
@@ -160,6 +161,7 @@ function AMDGPU.ROCArray(chain::JustPIC.MarkerChain)
         ROCArray(Bool, index),
         max_xcell,
         min_xcell,
+        chain.halo,
     )
 end
 

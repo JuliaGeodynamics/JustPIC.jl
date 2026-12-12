@@ -87,6 +87,7 @@ function CUDA.CuArray(::Type{T}, chain::JustPIC.MarkerChain) where {T <: Number}
         CuArray(Bool, index),
         max_xcell,
         min_xcell,
+        chain.halo,
     )
 end
 
@@ -160,6 +161,7 @@ function CUDA.CuArray(chain::JustPIC.MarkerChain)
         CuArray(Bool, index),
         max_xcell,
         min_xcell,
+        chain.halo,
     )
 end
 

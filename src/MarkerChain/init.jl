@@ -1,5 +1,5 @@
 """
-    init_markerchain(backend, nxcell, min_xcell, max_xcell, xv, initial_elevation)
+    init_markerchain(backend, nxcell, min_xcell, max_xcell, xv, initial_elevation; halo = nothing)
 
 Create a 2D `MarkerChain` sampled along the horizontal grid `xv`.
 
@@ -10,12 +10,16 @@ non-uniform, in which case each column is populated according to its own width.
 `initial_elevation` can be either a scalar or a vector specifying the initial
 surface height.
 
+Under MPI, build the chain from the **local** (rank) vertex coordinates and pass
+the [`ChainHalo`](@ref) built with [`chain_halo`](@ref) through the `halo` keyword.
+
 # Returns
 - A `MarkerChain` whose marker positions, vertex topography, and occupancy masks
   are initialized consistently.
 """
 function init_markerchain(
-        ::Type{backend}, nxcell, min_xcell, max_xcell, xv, initial_elevation
+        ::Type{backend}, nxcell, min_xcell, max_xcell, xv, initial_elevation;
+        halo::Union{Nothing, ChainHalo} = nothing,
     ) where {backend}
     T = initial_elevation isa AbstractArray ? promote_type(eltype(xv), eltype(initial_elevation)) : promote_type(eltype(xv), typeof(initial_elevation))
     _validate_chain_grid(xv)
@@ -54,7 +58,7 @@ function init_markerchain(
     h_vertices0 = copy(h_vertices)
 
     return MarkerChain(
-        backend, coords, coords0, h_vertices, h_vertices0, xv, index, max_xcell, min_xcell
+        backend, coords, coords0, h_vertices, h_vertices0, xv, index, max_xcell, min_xcell, halo
     )
 end
 

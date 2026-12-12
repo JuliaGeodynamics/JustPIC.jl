@@ -22,13 +22,13 @@ heights and supply `V` periodic in x, including its ghost values.
 grid `(xv, yv)`, whose horizontal coordinates must match `chain.cell_vertices`.
 The advected vertices must remain strictly ordered in x; reduce `dt` if they cross.
 
-Under an `ImplicitGlobalGrid` decomposition, `chain`, `V`, `grid_vxi` and `grid` are
+For a chain built with a [`ChainHalo`](@ref), `chain`, `V`, `grid_vxi` and `grid` are
 those of the local subdomain, and `V` must have current halos. The advected vertices
 are combined across each y-column and the mean height is that of the whole chain. A
 vertex may move at most one cell along x per step, and must end inside its rank's
-local grid along y unless it crosses the bottom or top of the global domain. The chain must lie inside the global domain, the x direction
-must not be periodic, and every decomposed direction must have an overlap of 2; the
-update raises on every rank otherwise. `periodic_1 = true` requires the x direction on a
+local grid along y unless it crosses the bottom or top of the global domain. The chain
+must lie inside the global domain; the update raises on every rank otherwise. Every
+decomposed direction must have an overlap of two cells. `periodic_1 = true` requires the x direction on a
 single rank.
 """
 function semilagrangian_advection_markerchain!(
@@ -37,7 +37,7 @@ function semilagrangian_advection_markerchain!(
     )
     angle = isnothing(max_slope_angle) ? 90 : max_slope_angle
     0 ≤ angle ≤ 90 || throw(ArgumentError("max_slope_angle must be in [0, 90] degrees or nothing"))
-    target_mean = conserve_mean ? _global_mean_height(chain.h_vertices, chain.cell_vertices) : nothing
+    target_mean = conserve_mean ? _global_mean_height(chain.halo, chain.h_vertices, chain.cell_vertices) : nothing
     semilagrangian_advection!(chain, method, V, grid_vxi, grid, dt; periodic_1)
     angle < 90 && smooth_slopes!(chain, deg2rad(angle); periodic_1)
     return finish_markerchain_step!(chain, target_mean)
@@ -69,8 +69,7 @@ function semilagrangian_advection!(
         periodic_1::Bool = false,
     ) where {N}
     (; h_vertices) = chain
-    _check_chain_grid()
-    _check_periodic_chain(periodic_1)
+    _check_periodic_chain(chain.halo, periodic_1)
     check_finite_scalar("dt", dt)
     check_velocity(V, grid_vxi, ka_backend(chain), eltype(h_vertices))
     length(grid[1]) == length(h_vertices) ||
@@ -89,11 +88,11 @@ function semilagrangian_advection!(
 
     px, py = similar(h_vertices), similar(h_vertices)
     _advect_chain_vertices!(px, py, h_vertices, method, V, grid_vxi, xv, dt, periodic_1)
-    _reduce_chain_positions_y!(px, py, h_vertices, grid_vxi[2][2])
+    _reduce_chain_positions_y!(chain.halo, px, py, h_vertices, grid_vxi[2][2])
     _remap_chain_heights!(h_new, px, py, xv, periodic_1)
-    _check_chain_remap(h_new, px, xv)
+    _check_chain_remap(chain.halo, h_new, px, xv)
     copyto!(h_vertices, h_new)
-    _update_chain_halo!(h_vertices)
+    _update_chain_halo!(chain.halo, h_vertices)
     return nothing
 end
 
