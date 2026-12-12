@@ -94,12 +94,16 @@ function main()
 
     me == 0 && @info "benchmark" halo = halo_name() backend = BACKEND_NAME n nxcell np = MPI.Comm_size(MPI.COMM_WORLD) dims
 
-    report(me, "halo_coords_index_T", timeit(nrep) do
-        halo_update!(halo, particles.coords..., pT, particles.index)
-    end)
-    report(me, "halo_index", timeit(nrep) do
-        halo_update!(halo, particles.index)
-    end)
+    report(
+        me, "halo_coords_index_T", timeit(nrep) do
+            halo_update!(halo, particles.coords..., pT, particles.index)
+        end
+    )
+    report(
+        me, "halo_index", timeit(nrep) do
+            halo_update!(halo, particles.index)
+        end
+    )
 
     function step!()
         advection!(particles, RungeKutta2(), V, dt)
