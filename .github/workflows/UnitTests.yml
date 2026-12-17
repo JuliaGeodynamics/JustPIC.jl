@@ -99,7 +99,7 @@ jobs:
         with:
           version: '1'
       - uses: julia-actions/julia-buildpkg@latest
-      - name: Run four-rank update_cell_halo! test
+      - name: Run four-rank particle halo test
         run: >-
           julia --project=. -e 'using MPI;
           run(`$(mpiexec()) -n 4 $(Base.julia_cmd()) --project=. test/test_cell_halo_mpi.jl`)'

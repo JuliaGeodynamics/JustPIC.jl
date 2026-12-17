@@ -225,7 +225,7 @@ function check_markers_inside(coords::Tuple, grid::Tuple)
 end
 
 function check_no_mpi(what)
-    ImplicitGlobalGrid.grid_is_initialized() && ImplicitGlobalGrid.global_grid().nprocs > 1 &&
+    MPI.Initialized() && MPI.Comm_size(MPI.COMM_WORLD) > 1 &&
         throw(ArgumentError("$what does not support MPI runs with more than one rank"))
     return nothing
 end

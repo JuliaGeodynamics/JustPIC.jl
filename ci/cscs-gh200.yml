@@ -12,8 +12,6 @@ unit_test:
     SLURM_TIMELIMIT: "00:30:00"
   script:
     - export MPICH_GPU_SUPPORT_ENABLED=1
-    - export IGG_CUDAAWARE_MPI=1
-    - export JULIA_CUDA_USE_COMPAT=false # IGG
     # skip auto-precompilation on add: on Julia 1.13.2 it fails with "Unknown package" when the add
     # changes indirect deps (JuliaLang/Pkg.jl#4866), e.g. CUDA downgrading KernelAbstractions 0.10 -> 0.9
     - JULIA_PKG_PRECOMPILE_AUTO=0 julia -e 'println("Instantiating project");
@@ -41,8 +39,6 @@ ref_test:
     SLURM_TIMELIMIT: "00:30:00"
   script:
     - export MPICH_GPU_SUPPORT_ENABLED=1
-    - export IGG_CUDAAWARE_MPI=1
-    - export JULIA_CUDA_USE_COMPAT=false # IGG
     - echo "Preparing the test environment (single rank)"
     # skip auto-precompilation on add: on Julia 1.13.2 it fails with "Unknown package" when the add
     # changes indirect deps (JuliaLang/Pkg.jl#4866), e.g. CUDA downgrading KernelAbstractions 0.10 -> 0.9
