@@ -1,6 +1,6 @@
 # Plan for the JustPIC.jl JOSS paper
 
-Prepared 5 November 2026. Updated 17 December 2026 at `gmd` commit f805b798 (package version 0.7.19).
+Prepared 5 November 2026. Updated 17 December 2026 at `adm/JOSS` commit f805b798 (package version 0.7.19).
 
 This file is the only task list for the paper. [README.md](README.md) in this folder holds the claim-to-evidence table and the figure methods. The manuscript is [paper.md](paper.md).
 
@@ -156,7 +156,7 @@ One figure must show both things the library does: move particles and exchange d
 
 ### 5. Freeze the software and recheck the claims
 
-- [ ] Release the latest `main` and merge it into `gmd`. Record the version and commit at the top of README.md.
+- [ ] Release the latest `main` and merge it into `adm/JOSS`. Record the version and commit at the top of README.md.
 - [ ] Recheck the Software design section and README.md's claim-to-evidence table against that commit. The draft was written for 0.7.16, and 50 source and documentation files had changed by 17 December 2026.
 - [ ] Check whether these pull requests were merged, because each can change a claim: #415 (MPI communication), #376 (Metal fixes), and #373 (renamed interpolation functions, which also affects `particle_grid_figure.jl`).
 - [ ] Confirm that CPU, CUDA, AMDGPU, and Metal tests pass on that commit. Link each job in README.md. Open the Buildkite jobs instead of trusting the overall status, because a GPU job that exits with status 3 does not fail the build. Say in README.md what Metal skips: currently the 3D RK4 test of `advection_MQS!`, and the example runs on Julia 1.10.
