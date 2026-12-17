@@ -228,6 +228,8 @@ particle by the three advection paths, in 2D and 3D:
 - **Fallback.** `reconstruct` selects linear interpolation outside interior cells, as both
   Julia paths do.
 
+The wall treatment of `advection_MQS!` (`src/Interpolations/MQS_walls.jl`) is not modeled.
+
 The field is a function of the node offset from the lower corner of the particle's cell. Node
 coordinates are arbitrary per axis (`X d k`), so refined grids are covered; a uniform grid has
 `X d k = k`. `t` holds the normalized coordinates.

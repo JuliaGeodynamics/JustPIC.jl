@@ -30,8 +30,9 @@ $A = 2/3$ is an empirical coefficient.
 [Gerya et al. 2021](https://meetingorganizer.copernicus.org/EGU21/EGU21-15308.html).
 The scheme is designed so that velocity derivatives can be reconstructed from
 pressure-node locations where they are constrained by the continuity equation.
-Near boundaries, where the required stencil is unavailable, the implementation
-falls back to the linear interpolation path.
+The stencil does not fit next to a boundary. `advection_MQS!` on a uniform grid
+treats walls as described in [MQS next to walls](@ref); in all other cases the
+velocity is interpolated linearly there.
 
 Example for the $u_x$ component in 2D:
 
@@ -88,11 +89,46 @@ which equals $u_0 - 2 u_1 + u_2$ on a uniform grid and vanishes for affine data.
 Two cells that share a node use the same three nodes there, so the interpolant
 stays continuous across cell faces.
 
+### MQS next to walls
+
+On a uniform grid, MQS is a B-spline whose coefficients are the grid velocities.
+Its divergence at any point is the multilinear interpolation of the discrete
+divergence of the surrounding cells, so a discretely divergence-free flow stays
+divergence-free between the nodes. `advection_MQS!` keeps this property up to the
+walls by ending the spline on them. Take $u_x$ in a cell of size $h$ next to a
+wall.
+
+- **Wall parallel to $x$** (e.g. the bottom). The wall velocity is the mean of
+  the ghost node and the first node inside, $u_w = (u_g + u_1)/2$. The profile
+  across the wall is linear between $u_w$ on the wall, $(4u_1 - u_w)/3$ at the
+  first node, and the unchanged second node.
+- **Wall normal to $x$** (e.g. the left side). The spline has one more
+  coefficient, $u_w + \frac{h}{4} \partial_x u_x$, where $\partial_x u_x$ on the
+  wall is minus the sum of the other normal strain rates. Where several walls
+  meet, the components normal to them share the residual of the corner or edge
+  equally.
+
+The velocity through a wall is the one stored on its nodes, so particles do not
+cross an impermeable wall other than by time-integration error.
+
+The boundary condition enters through the ghost nodes, which must be filled
+before advection. For free slip ($u_g = u_1$) the first rule leaves the profile
+of MQS unchanged. If the tangential velocity changes across the wall cell, as for
+no slip, conserving mass costs accuracy: the velocity in that cell is first-order
+accurate, and a linear shear profile is not reproduced exactly within
+$1.5h$ of the wall.
+
+Every boundary is a wall unless it is periodic, according to the `periodic_*`
+keywords, or shared with another MPI rank. Interpolation remains linear next to
+those boundaries, next to all boundaries of refined grids or of grids with fewer
+than three cells along an axis, and in `semilagrangian_advection_MQS!`.
+
 ## Exactness
 
 All three schemes reproduce affine velocity fields exactly in exact arithmetic,
 on uniform and refined grids. Near boundaries, LinP and MQS fall back to linear
-interpolation, which is also exact. For LinP this holds for a particle on
+interpolation, which is also exact. The exception is `advection_MQS!` next to
+[walls](@ref "MQS next to walls") along which the velocity is sheared. For LinP this holds for a particle on
 either side of the cell midpoint, including exactly on it. MQS is continuous
 across cell faces and across the midpoint where its stencil switches. On a
 uniform grid and a field that is quadratic along the interpolated direction,

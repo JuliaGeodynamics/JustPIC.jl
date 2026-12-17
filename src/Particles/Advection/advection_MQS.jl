@@ -7,8 +7,13 @@ interpolation scheme.
 Compared with `advection!`, this method reconstructs staggered velocities with
 `MQS` where enough stencil support is available.
 
-Near boundaries or when the required stencil is unavailable, the implementation
-falls back to linear interpolation.
+On uniform grids with at least three cells per axis, the reconstruction of a
+discretely divergence-free velocity stays divergence-free up to the walls, i.e.
+all boundaries that are neither periodic nor shared with another MPI rank. The
+boundary condition is read from the ghost nodes of `V`, which must be filled.
+Next to a wall with a sheared tangential velocity, such as a no-slip wall, the
+velocity is first-order accurate. Next to other boundaries, and next to all
+boundaries of other grids, the interpolation is linear.
 
 The public entry point reads the staggered velocity coordinates and spacing from
 `particles.xi_vel` and `particles.di.velocity`.
@@ -48,8 +53,6 @@ function advection_MQS!(
         periodic_2 = false,
         periodic_3 = false,
     ) where {N}
-    interpolation_fn = interp_velocity2particle_MQS
-
     (; coords, index) = particles
     N == 2 && periodic_3 && throw(ArgumentError("periodic_3 is only valid for 3D particles"))
     check_advection_inputs(particles, method, V, grid_vi, dt)
@@ -58,6 +61,7 @@ function advection_MQS!(
     # compute local limits (i.e. domain or MPI rank limits)
     local_limits = inner_limits(grid_vi)
     periodicity = periodic_1, periodic_2, periodic_3
+    interpolation_fn = MQSVelocity(wall_sides(periodicity[1:N]))
     domain_limits = physical_domain_limits(particles)
 
     # recast integrator/timestep to the particle precision (see advection!)

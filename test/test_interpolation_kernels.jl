@@ -485,6 +485,123 @@ end
     @test JustPIC.MQS(F_z, x, v_z, t, idx..., Val(3)) ≈ expected_z
 end
 
+# Discretely divergence-free velocity with no flow through the boundaries: differences of random
+# potentials. The ghost nodes are random too, which makes every wall slide at a random velocity;
+# only those on the walls that a component is normal to are zero.
+function closed_box_velocity(::Type{T}, n::NTuple{2}, h) where {T}
+    psi = randn(T, n .+ 1)
+    psi[[1, end], :] .= 0
+    psi[:, [1, end]] .= 0
+    Vx, Vy = randn(T, n[1] + 1, n[2] + 2), randn(T, n[1] + 2, n[2] + 1)
+    Vx[:, 2:(end - 1)] .= diff(psi, dims = 2) ./ h[2]
+    Vy[2:(end - 1), :] .= .-diff(psi, dims = 1) ./ h[1]
+    Vx[[1, end], :] .= 0
+    Vy[:, [1, end]] .= 0
+    return Vx, Vy
+end
+function closed_box_velocity(::Type{T}, n::NTuple{3}, h) where {T}
+    A = ntuple(3) do c
+        a = randn(T, ntuple(d -> d == c ? n[d] : n[d] + 1, 3))
+        for d in 1:3
+            d == c || (selectdim(a, d, 1) .= 0; selectdim(a, d, size(a, d)) .= 0)
+        end
+        a
+    end
+    return ntuple(3) do c
+        a, b = mod1(c + 1, 3), mod1(c + 2, 3)
+        V = randn(T, ntuple(d -> d == c ? n[d] + 1 : n[d] + 2, 3))
+        inner = ntuple(d -> d == c ? (1:(n[d] + 1)) : (2:(n[d] + 1)), 3)
+        V[inner...] .= diff(A[b], dims = a) ./ h[a] .- diff(A[a], dims = b) ./ h[b]
+        selectdim(V, c, 1) .= 0
+        selectdim(V, c, size(V, c)) .= 0
+        V
+    end
+end
+
+# three cells is the smallest extent along which MQS is applied
+@testset "MQS next to walls $n" for n in ((5, 4), (3, 5), (4, 5, 4), (4, 3, 5))
+    N = length(n)
+    T = Float64
+    xv = ntuple(d -> LinRange(T(0), T(d), n[d] + 1), N)
+    h = step.(xv)
+    grid = ntuple(c -> ntuple(d -> d == c ? xv[d] : LinRange(-h[d] / 2, d + h[d] / 2, n[d] + 2), N), N)
+    limits = JustPIC.inner_limits(grid)
+    dxi = ntuple(_ -> h, N)
+    walls = JustPIC.MQSVelocity(ntuple(_ -> (true, true), N))
+    open_sides = JustPIC.MQSVelocity(ntuple(_ -> (false, false), N))
+    V = closed_box_velocity(T, n, h)
+    index(p) = ntuple(d -> clamp(floor(Int, p[d] / h[d]) + 1, 1, n[d]), N)
+    velocity(f, p) = f(p, grid, limits, dxi, V, index(p))
+
+    errors = (; divergence = T[], flux = T[], jump = T[], interior = T[], fallback = T[])
+    for _ in 1:2000
+        # at least `0.01h` from the planes where the piecewise polynomials change
+        p = ntuple(d -> h[d] / 2 * (rand(0:(2n[d] - 1)) + T(0.02) + T(0.96) * rand(T)), N)
+        push!(
+            errors.divergence, sum(1:N) do d
+                e = ntuple(k -> k == d ? T(1.0e-3) * h[d] : zero(T), N)
+                (velocity(walls, p .+ e)[d] - velocity(walls, p .- e)[d]) / (2 * e[d])
+            end
+        )
+        for d in 1:N
+            for x in (zero(T), xv[d][end])
+                push!(errors.flux, velocity(walls, Base.setindex(p, x, d))[d])
+            end
+            plane = h[d] / 2 * rand(1:(2n[d] - 1))
+            below, above = (velocity(walls, Base.setindex(p, plane + s * T(1.0e-12), d)) for s in (-1, 1))
+            append!(errors.jump, above .- below)
+        end
+        mqs = JustPIC.interp_velocity2particle_MQS(p, grid, limits, dxi, V, index(p))
+        append!(errors.fallback, velocity(open_sides, p) .- mqs)
+        if all(d -> 1.5 * h[d] < p[d] < xv[d][end] - 1.5 * h[d], 1:N)
+            append!(errors.interior, velocity(walls, p) .- mqs)
+        end
+    end
+    @test maximum(abs, errors.divergence) < 1.0e-9 * maximum(v -> maximum(abs, v), V) / minimum(h)
+    @test maximum(abs, errors.flux) < 1.0e-12
+    @test maximum(abs, errors.jump) < 1.0e-8
+    @test maximum(abs, errors.fallback) < 1.0e-12
+    @test isempty(errors.interior) == (minimum(n) == 3)
+    @test maximum(abs, errors.interior; init = zero(T)) < 1.0e-12
+
+    # uniform velocity, including the ghost nodes, is reproduced up to the walls
+    U = ntuple(c -> fill(T(c), size(V[c])), N)
+    @test all(1:100) do _
+        p = ntuple(d -> xv[d][end] * rand(T), N)
+        all(walls(p, grid, limits, dxi, U, index(p)) .≈ ntuple(T, N))
+    end
+end
+
+@testset "MQS advection next to walls $(N)D" for N in (2, 3)
+    n = (5, 4, 3)[1:N]
+    xv = ntuple(d -> LinRange(FT(0), FT(d), n[d] + 1), N)
+    h = step.(xv)
+    grid = ntuple(c -> ntuple(d -> d == c ? xv[d] : LinRange(-h[d] / 2, d + h[d] / 2, n[d] + 2), N), N)
+    V = closed_box_velocity(FT, n, h)
+    dt = FT(0.01) / maximum(v -> maximum(abs, v), V)
+
+    particles = init_particles(backend, 2^N, 2^(N + 1), 1, grid...)
+    active = vec(Array(particles.index.data))
+    for method in (RungeKutta2(), RungeKutta4())
+        # The 3D MQS RK4 kernel throws an out-of-bounds KernelException on Apple M1 GPUs.
+        BACKEND_NAME == "Metal" && N == 3 && method isa RungeKutta4 && continue
+        advection_MQS!(particles, method, TA(backend).(V), dt)
+        @test all(d -> all(x -> 0 <= x <= d, Array(particles.coords[d].data)[Array(particles.index.data)]), 1:N)
+    end
+    before = map(x -> vec(Array(x.data))[active], particles.coords)
+    advection_MQS!(particles, Euler(), TA(backend).(V), dt)
+    after = map(x -> vec(Array(x.data))[active], particles.coords)
+
+    f = JustPIC.MQSVelocity(ntuple(_ -> (true, true), N))
+    limits, dxi = JustPIC.inner_limits(grid), ntuple(_ -> h, N)
+    @test all(eachindex(before[1])) do i
+        p = getindex.(before, i)
+        idx = ntuple(d -> clamp(floor(Int, p[d] / h[d]) + 1, 1, n[d]), N)
+        v = f(p, grid, limits, dxi, V, idx)
+        eltype(v) === FT && all(isapprox.(getindex.(after, i), p .+ dt .* v; atol = 100 * eps(FT)))
+    end
+end
+
 function flip_test_particles(::Val{D}) where {D}
     n = 5
     xv = LinRange(FT(0), FT(1), n)
