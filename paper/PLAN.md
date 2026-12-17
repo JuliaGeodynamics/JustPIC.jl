@@ -1,114 +1,182 @@
-# Plan for a short JustPIC.jl JOSS paper
+# Plan for the JustPIC.jl JOSS paper
 
-Prepared: 5 November 2026. Journal guidance checked on this date.
+Prepared 5 November 2026. Updated 17 December 2026 at `gmd` commit f805b798 (package version 0.7.19).
 
-## Aim and scope
+This file is the only task list for the paper. [README.md](README.md) in this folder holds the claim-to-evidence table and the figure methods. The manuscript is [paper.md](paper.md).
 
-Write a concise software paper explaining why JustPIC.jl is useful to geodynamics researchers, what distinguishes its design, and where it is already used. Proposed title: **JustPIC.jl: Particle-in-cell advection and particle–grid coupling on CPUs and GPUs**.
+## Aim
 
-The central story is a reusable Julia library that separates particle transport and field transfer from the host simulation, with shared implementations for 2D/3D CPU and GPU workflows. Explain particle-in-cell in ordinary language before introducing specialist terms. Do not imply that JustPIC solves the full geodynamic equations itself.
+Publish a short software paper in the Journal of Open Source Software (JOSS) titled **JustPIC.jl: Particle-in-cell advection and particle–grid coupling on CPUs and GPUs**.
 
-Work started on 5 November 2026. The manuscript and bibliography are in this folder; see README.md for progress, checked sources, and remaining author decisions.
+The paper argues one point: JustPIC is a reusable Julia library that moves particles and exchanges data between particles and a grid, so that a geodynamic solver does not have to implement this itself. One shared implementation covers 2D and 3D on CPUs and NVIDIA, AMD, and Apple GPUs.
 
-## Verified journal requirements
+**The paper does not:**
 
-- Submit Markdown with YAML metadata and bibliography; keep the manuscript alongside the software in its Git repository. The repository must be openly accessible and licensed. Public development must exceed six months, with sustained iteration and demonstrated research use. Prepare evidence before submission. [Submission guidelines](https://joss.readthedocs.io/en/latest/submitting.html).
-- JOSS specifies **750–1750 words**. Use the section names in the outline below and keep API instructions in the manual. Supply author/affiliation metadata, scholarly references, and funding acknowledgements. [Paper format](https://joss.readthedocs.io/en/latest/paper.html).
-- Review covers installation, functionality, documentation, tests, community guidance, and research significance. Comparisons must justify building this package rather than contributing the same functionality elsewhere. [Review criteria](https://joss.readthedocs.io/en/latest/review_criteria.html).
-- Disclose AI tools/models, versions, scope, and human verification. Include this planning assistance if it informs the paper; establish the broader development history with the authors. AI-generated author–editor/reviewer conversation is prohibited except translation. [AI policy](https://joss.readthedocs.io/en/latest/submitting.html#ai-usage-policy).
-- After successful review, create the reviewed release and archive it for a software DOI. Disclose conflicts, funding, and sponsor involvement. [Submission and review process](https://joss.readthedocs.io/en/latest/submitting.html).
+- claim that JustPIC solves the geodynamic equations;
+- document the API, derive methods, or present new research results;
+- claim speedups, scaling, conservation, unlimited particle capacity, or identical results on every backend;
+- claim general MPI support. The [support matrix](../docs/src/support_matrix.md) lists MPI as tested only for marker surfaces and for semi-Lagrangian marker chains on the CPU. It is unsupported for passive markers and experimental for everything else, including material particles.
 
-These are current requirements, not guarantees of editorial acceptance. Recheck the linked guidance immediately before submission.
+## Where things stand
 
-## How to use the reference PDF
+The draft has every required section and one figure, but it is not ready to submit. Four problems matter most:
 
-The local [reference PDF](reference-MagmaThermoKinematics.pdf), originally `paper.pdf` in the repository root, is a **draft about MagmaThermoKinematics.jl**, with placeholder publication metadata. Use its short paragraphs, accessible opening, ecosystem context, and design-to-application narrative as a stylistic reference. It already illustrates sections such as Software design, Research impact statement, and AI usage disclosure.
+1. **The AI disclosure is incomplete.** It names only Codex for manuscript work. Git records 68 commit trailers naming Claude models, on commits that touch `src/`, `test/`, and `docs/`.
+2. **The draft shows only one research use.** It cites only JustRelax.jl, a geodynamic solver that shares three of this paper's four authors. Use by an outside group exists but is not mentioned.
+3. **The comparison is incomplete.** It covers two complete modeling frameworks but no particle library, and does not say why JustPIC is separate from JustRelax.
+4. **Some sections are too thin.** The comparison has 136 words and needs about 250. The AI disclosure is far from complete.
 
-Do not copy its application results, numerical values, author metadata, references, or AI statement into the JustPIC paper. Its Physics and Example Applications sections are optional inspiration: for this smaller paper, integrate the necessary material into Software design and Research impact statement. Use JOSS's current Markdown example for source formatting; a PDF is not an editable submission template. Never overwrite the supplied PDF when rendering the new manuscript.
+Nobody has compiled the paper with the JOSS toolchain yet.
 
-## Evidence already available in the checkout
+## Journal requirements
 
-| Material | Use in the paper or preparation | Qualification |
+Checked 17 December 2026. Recheck just before submission.
+
+JOSS rejects a submission without review if it fails any of these four [screening criteria](https://joss.readthedocs.io/en/latest/submitting.html#pre-review-screening-criteria):
+
+| Criterion | Evidence | Status |
 | --- | --- | --- |
-| [README.md](../README.md), [Project.toml](../Project.toml) | Purpose, installation, dependencies, capabilities | Checkout version is 0.7.16; select the reviewed version later. |
-| [src/JustPIC.jl](../src/JustPIC.jl), [src/common.jl](../src/common.jl), `ext/` | Verify shared implementation and backend extension boundaries | Read the relevant implementation before making architectural claims. |
-| [Particle lifecycle](../docs/src/particle_lifecycle.md), [CellArrays](../docs/src/CellArrays.md), [Interpolations](../docs/src/interpolations.md) | Explain storage, movement, and particle–grid coupling | Describe why choices matter, rather than listing functions. |
-| [Support matrix](../docs/src/support_matrix.md), [Backends](../docs/src/backends.md) | Bound hardware, dimensionality, and precision claims | Metal lacks Float64; support varies by subsystem. |
-| [test/runtests.jl](../test/runtests.jl), `.github/workflows/`, `.buildkite/` | Establish correctness and reproducibility evidence | Configuration exists; successful runs were not verified for this plan. |
-| [Benchmarking guide](../benchmarking/README.md), [Performance](../docs/src/performance.md) | Reuse existing timing and provenance machinery if needed | No performance numbers are endorsed here. |
-| [Downstream workflow](../.github/workflows/Downstream.yml) | Starting evidence for integration with JustRelax.jl | Obtain a concrete downstream example and research citation. |
-| [LICENSE](../LICENSE), [CONTRIBUTING.md](../CONTRIBUTING.md) | MIT licence and community pathways | Check linked contribution/support routes before submission. |
-| [AUTHORS.md](../AUTHORS.md), [.zenodo.json](../.zenodo.json) | Starting points for authorship, ORCIDs, affiliations, funding | Confirm with contributors; existing metadata is not final paper metadata. |
+| Public for more than six months, with activity throughout | In Julia's General registry since 26 January 2024, which requires a public repository. Commits in every quarter since the start of 2023. | Met |
+| Demonstrated research use | See the [research-use table](#research-use). | Met; the draft must cite more of these uses |
+| Good open-source practice | MIT license, releases, CI, contribution guide, code of conduct, issues and pull requests from outside the author list. | Met |
+| Iterative development | Releases from v0.1.0 (November 2023) to v0.7.19 (December 2026). | Met |
 
-## Proposed outline and word budget
+"Met" is our reading; the editor decides. Other rules that affect this paper:
 
-Target approximately **1350 words of prose**, leaving room within the journal range. Budgets below are writing targets, not separate journal limits; check captions and the final rendered manuscript as well.
+- **Length:** 750–1750 words, with the [required sections](https://joss.readthedocs.io/en/latest/paper.html#what-should-my-paper-contain).
+- **AI use:** name the tools and versions, where they were used (code, documentation, paper), and what they did. The authors must state that humans reviewed, edited, and validated the output and made the core design decisions. An incomplete disclosure can be treated as an ethical breach. AI may not write the authors' replies to editors or reviewers, except to translate them. [Policy](https://joss.readthedocs.io/en/latest/submitting.html#ai-usage-policy).
+- **Related papers:** declare published, submitted, or nearly submitted related work in the submission form.
+- **Funding and conflicts:** acknowledge all funding, say whether sponsors were involved, and disclose conflicts of interest.
 
-| Section | Words | JustPIC-specific content |
-| --- | ---: | --- |
-| Summary | 150 | What particles carry, how they exchange information with a grid, research audience, 2D/3D support, and CPU/GPU portability. |
-| Statement of need | 180 | Why transporting material properties in geodynamic simulations needs reusable advection, interpolation, and occupancy management. Explain the burden this removes from host solvers. |
-| State of the field | 220 | Compare two or three relevant alternatives and distinguish reusable particle components from complete simulation codes. Give the authors' concrete reason for a separate library. |
-| Software design | 350 | Cell-local storage; advection, movement and injection; grid/particle transfers; shared KernelAbstractions kernels and optional GPU extensions. Explain trade-offs and limitations. |
-| Research impact statement | 250 | Verified research uses and integrations, with citations and reproducible examples. Explain the specific role JustPIC played. |
-| AI usage disclosure | 100 | Verified tool/model history, assistance scope, and actual human checks. |
-| Acknowledgements | 50 | Confirmed funding, grant identifiers where applicable, contributions, and sponsor role. |
-| References | — | Focused bibliography, generated from `paper.bib`. |
+## Research use
 
-In Software design, ask the developers to explain the locality-versus-capacity trade-off of cell-local storage and the maintainability-versus-backend-tuning trade-off of shared kernels. Confirm these rationales rather than inventing design history. Mention phase ratios, passive markers, free-surface markers, and checkpointing briefly when they support the main story.
+| Use | What it shows | Limit |
+| --- | --- | --- |
+| [JustRelax.jl JOSS paper](https://doi.org/10.21105/joss.09365) | Names JustPIC as its particle-advection component. | Three shared authors. |
+| [JustRelax.jl v0.8 GMD manuscript, as a preprint](https://doi.org/10.5194/egusphere-2026-5366) | Credits JustPIC for advection and interpolation, and cites its archive. | All four authors are on it. Cite it for implementation details; see decision 1. |
+| [QuakeSystem/Subduction2D](https://github.com/QuakeSystem/Subduction2D) | A subduction model that calls JustPIC directly. No draft author is among its contributors. | A repository, not a publication. Ask the group before citing it. |
+| [GeophysicalModelGenerator.jl](https://github.com/JuliaGeodynamics/GeophysicalModelGenerator.jl) | Ships and tests a JustPIC extension; its listed authors are not on this paper. | Same GitHub organization. |
+| [Caldera-collapse paper](https://doi.org/10.1029/2026jb034434) (JGR Solid Earth, 2026) | Published science using JustRelax.jl. | Full text not checked for JustPIC. Two shared authors. |
 
-Avoid blanket claims of conservation, unrestricted particle capacity, identical results on every backend, or universal MPI support. In particular, read `src/Particles/move_safe.jl` before describing movement guarantees. The support matrix labels material-particle MPI experimental and multi-rank passive markers unsupported.
+## Outline and word budget
 
-## Work sequence
+Target about 1420 words of text plus 60 words for one caption. That leaves about 270 words for changes requested in review. Count with `python3 paper/wordcount.py`, run from the repository root. It counts inline math as words and skips headings, comments, and displayed equations. The draft now has 1253 words with the caption, against a limit of 1750.
 
-### 1. Resolve author inputs and submission readiness
+| Section | Now | Target | Change |
+| --- | ---: | ---: | --- |
+| Summary | 126 | 130 | None, unless review finds jargon. |
+| Statement of need | 158 | 160 | None. |
+| State of the field | 136 | 250 | Add a particle library and the reason JustPIC is separate from JustRelax. |
+| Software design | 355 | 330 | State each trade-off as the developers' own reasoning. Cite the GMD manuscript for how it is implemented. |
+| Numerical illustration | 146 | 150 | Done. README.md holds the equations and checks. |
+| Research impact statement | 201 | 230 | Use the table above. Cut the release-history detail. |
+| AI usage disclosure | 58 | 120 | Rewrite from the inventory in step 2. |
+| Acknowledgements | 18 | 50 | Add missing funding, the sponsor statement, Ivan Utkin, and Boris Kaus. |
+| **Text total** | **1198** | **1420** | |
+| Caption | 55 | 60 | Done. |
 
-- [ ] Agree author list/order, corresponding author, current affiliations, ORCIDs, contributions, and consent. `AUTHORS.md` names Albert de Montserrat, Pascal Aellig, Thibault Duretz, and Ludovic Räss; this is a starting list for discussion.
-- [ ] Confirm funding and conflicts. Reconcile `.zenodo.json` with current documentation: its description omits Metal and mentions matrix-free solvers, so do not reuse it uncritically.
-- [x] Collect historical release and associated issue/PR links: v0.2.2 (February 2024) and v0.7.16 (November 2026), recorded in README.md. Continuous public visibility and the full editorial history criteria remain to verify.
-- [x] Verify JustRelax as a research integration through its published JOSS paper and documented examples. Add independent adopters or further applications if available; reviewed software version remains to select.
-- [ ] Record AI assistance across code, documentation, and manuscript work, including this Codex-assisted plan. Verify model/version details where available; do not invent them.
+**State of the field** must answer three questions:
 
-**Completion:** a short evidence list and confirmed author metadata; unresolved facts remain explicit author queries.
+1. Why not use a complete framework? Underworld2 and ASPECT include particles, but tied to their own solvers and meshes.
+2. Why not use an existing particle library? [Cabana](https://doi.org/10.21105/joss.04115) is the closest: particle storage and particle–grid interpolation on CPUs and GPUs, in C++. [PETSc DMSwarm](https://petsc.org/release/manualpages/DMSwarm/) is a second candidate.
+3. Why is JustPIC not simply part of JustRelax?
 
-### 2. Establish the comparison and bibliography
+**Software design** should explain two trade-offs: storing particles by cell keeps neighbors close in memory but fixes the capacity of each cell, and sharing kernels across backends reduces duplicated code but leaves little tuning per device. Today that tuning is limited to memory layout and launch settings. Read [move_safe.jl](../src/Particles/move_safe.jl) and [move_pull.jl](../src/Particles/move_pull.jl) before describing what happens to particles that change cells.
 
-- [x] Identify Underworld2 and ASPECT through primary papers and documentation; distinguish their modelling-framework scope from JustPIC's particle component.
-- [ ] Compare research role, particle/grid functionality, integration model, and documented hardware support. Avoid unsupported superiority or novelty claims.
-- [ ] Explain why reusing dependencies while exposing a separate particle library suited the intended applications better than extending an existing alternative.
-- [x] Add five references covering Julia, KernelAbstractions, Underworld2, ASPECT, and JustRelax. Add method-specific citations if needed and the reviewed software archive once verified.
+## Decisions
 
-**Completion:** a defensible comparison paragraph and a small, checked bibliography.
+Made by Albert de Montserrat on 17 December 2026.
 
-### 3. Select one illustration and only necessary measurements
+| # | Question | Decision |
+| --- | --- | --- |
+| 1 | Overlap with the JustRelax manuscript submitted to Geoscientific Model Development (GMD), whose section 4.1 describes JustPIC's interpolation, advection, and cell-based storage. | Cite the GMD manuscript for implementation details. This paper covers the library: reuse, backends, population management, and design trade-offs. Declare the manuscript at submission. |
+| 2 | Software version. | The latest `main` at the moment of submission. |
+| 3 | Figures. | One figure, redesigned. See step 3. |
+| 4 | Ivan Utkin and Boris Kaus, who have contributed code. | Acknowledge both for now. |
+| 5 | Corresponding author and date. | Albert de Montserrat. The submission date is open. |
 
-- [ ] Prefer one compact figure from an existing example: a particle-carried field before/after advection and its reconstruction on the grid. Start with `docs/examples/field_advection2D.jl` and its manual page; confirm inputs and expected behavior.
-- [ ] Save a regenerating script, environment/version information, and caption describing what the image demonstrates. Include a 3D panel only if it adds essential information.
-- [ ] If numerical accuracy or speed is claimed, identify the supporting test or run. Use a defined error metric/reference solution for accuracy.
-- [ ] If timing is useful, reuse the benchmark runner. Record revision, Julia/package versions, device, precision, sizes, synchronization, warm-up, and dispersion. Compare equivalent workloads; distinguish modeled bandwidth/FLOPs from hardware measurements.
+## Work steps
 
-**Completion:** one reproducible illustrative result. Omit speedups and scaling claims unless measured; a new benchmark campaign is not needed merely to fill the paper.
+**Lead** means the corresponding author, Albert de Montserrat. Tasks without a name belong to the lead. Steps 1–3 can run in parallel; steps 4–7 follow in order. Do steps 5–7 close together, because the paper must match the latest `main` when it is submitted.
 
-### 4. Draft and render
+### 1. Settle the author inputs
 
-- [x] Create `paper.md` and `paper.bib` in this folder. Preserve the supplied PDF as `reference-MagmaThermoKinematics.pdf`; the optional figure is deferred.
-- [x] Follow the official JOSS metadata example. Populate YAML title, authors, affiliation indices, ORCIDs, tags, date, and bibliography; keep the title plain text. Author metadata approved for this draft.
-- [x] Write a first draft using the required outline, checked implementation claims, and a published research integration. Author confirmation comments remain before submission.
-- [ ] Compile with the documented Open Journals/Inara workflow and inspect metadata, citations, figure labels, text overflow, and length. Keep build output under `paper/` or a temporary directory.
-- [ ] Obtain coauthor review of scientific claims, attribution, design rationale, and AI disclosure.
+- [ ] Coauthors: raise any objection to the decisions above.
+- [ ] Lead: ask Ivan Utkin and Boris Kaus whether they agree to be acknowledged by name.
+- [ ] All authors: confirm consent, name, affiliation, and ORCID. The draft copies these from [.zenodo.json](../.zenodo.json).
+- [ ] All authors: confirm funding and conflicts of interest. The draft lists only PASC GPU4GEO. `.zenodo.json` also lists PASC ∂GPU4GEO (c44) and European Commission grant 771143.
+- [ ] Lead: write down, in the developers' own words, why JustPIC was built separately and why the two design trade-offs were accepted. Link an issue or pull request where one exists.
 
-**Completion:** a readable, compiled short manuscript approved by all authors.
+**Done when** every coauthor has replied.
 
-### 5. Verify the software and prepare submission
+### 2. Collect the missing evidence
 
-- [ ] Ask a colleague to follow installation and the chosen example from a clean environment.
-- [ ] Run the documented CPU suite: `julia --project=. -e 'using Pkg; Pkg.test()'`. Record the revision and result; inspect existing GPU CI or run relevant backend suites for hardware claims.
-- [ ] Check documentation and community links. Build the manual if documentation changes are made. Confirm the public paper branch contains the software under review.
-- [ ] Complete the journal checklist, recheck policies, and have the corresponding author submit. Human authors handle editor/reviewer conversation under the current AI policy.
-- [ ] After review changes, tag the reviewed release, archive that exact version, obtain its DOI, and reconcile paper and archive metadata before acceptance.
+- [ ] Lead: list AI use by tool, model, period, and area (code, tests, documentation, paper) in a table in README.md. Start from git:
 
-**Stop condition:** the short paper, checked bibliography, reproducible illustration if used, evidence of research use, and reviewable software are ready. Do not expand this into a methods monograph, API tutorial, new feature project, or comprehensive hardware benchmark study.
+  ```sh
+  git log -i --grep='co-authored-by: claude' --date=short --format='%h %ad %s' --name-only
+  git log --author=Claude --date=short --format='%h %ad %s' --name-only
+  ```
 
-## Not established by this plan
+  Git gives only a minimum. It misses untagged use, such as any Codex work on the `codex/surface-aware-injection` branch, the Codex work on this paper, and the Claude Code review of this plan.
+- [ ] All authors: add their own AI use to that list, and confirm which AI-assisted work they reviewed.
+- [ ] Pascal Aellig (first author): check whether the caldera paper names JustPIC. If it does not, cite it only as JustRelax use.
+- [ ] Lead: ask the QuakeSystem group whether the paper may mention their model and how to cite it.
+- [ ] Lead: check the Cabana and DMSwarm documentation for storage, grid coupling, and GPU support before comparing.
 
-No tests, examples, benchmarks, or manuscript compilation were run. The manuscript source scan found no citation or cross-reference issues; all local Markdown links and required headings were checked. The first draft was approximately 1080 words before final copy edits. Published JustRelax integration and historical releases were verified, but full public-history eligibility, final coauthor consent/funding, archive DOI, and historical AI use still need confirmation. Existing files and CI configuration provide preparation evidence, not proof that the current checkout passes review.
+**Done when** the AI list is complete and each use in the research-use table is either confirmed or dropped.
+
+### 3. Design the figure
+
+One figure must show both things the library does: move particles and exchange data with a grid.
+
+- [x] Build a first version: `figures/particle_grid.png`, made by `particle_grid_figure.jl`. The top row shows a ring of particles folding and returning. The bottom row shows the same material transferred to the grid, where cube volume is the material fraction at each vertex.
+- [x] Check that it reads in grayscale. The color map, `romaO`, is designed for color-blind readers.
+- [x] Add flow trails to the first panel, and a transparent version, `figures/particle_grid_transparent.png`.
+- [x] Use the transparent version in the paper, and keep the dark one for talks and web pages.
+- [ ] All authors: approve the design.
+- [ ] Check in the compiled PDF that it reads at the printed page width and has a white background.
+- [x] Remove the old figure images and describe the new figure in README.md.
+- [ ] Remove what only the old figures used: `generate_figures.jl` and, in `figures/`, `figure_data.jld2`, `validation.toml`, and `rendering.toml`.
+
+**Done when** the authors have approved one figure that the script can regenerate.
+
+### 4. Revise the paper
+
+- [x] Replace the two figures and their text with the new figure. Record its equations, resolution, and error checks in README.md, not in `paper.md`.
+- [ ] Correct the sentence saying that injection replenishes cells below a threshold. [injection.jl](../src/Particles/injection.jl) checks each quadrant (2D) or octant (3D) of a cell. It adds particles only where there is a free slot and a nearby particle to copy from.
+- [ ] Rewrite the sections to the word budget, in this order: AI usage disclosure, State of the field, Research impact, Software design, Acknowledgements.
+- [ ] Mark Albert de Montserrat as corresponding author in `paper.md`. Set the date at submission.
+- [ ] Add references: the GMD manuscript (cite the preprint until the final paper is out), Cabana, PETSc if DMSwarm is compared, CellArrays.jl, and any confirmed use.
+- [ ] Resolve and delete every HTML comment in `paper.md`. Delete the one about the archive DOI without adding a DOI, because the archive is made after review.
+- [ ] Use American spelling throughout.
+- [ ] Clean up README.md: remove its checklist, the missing reference PDF, the Windows-only commands, and the old version and reference counts.
+
+**Done when** the text is within budget and no comments remain.
+
+### 5. Freeze the software and recheck the claims
+
+- [ ] Release the latest `main` and merge it into `gmd`. Record the version and commit at the top of README.md.
+- [ ] Recheck the Software design section and README.md's claim-to-evidence table against that commit. The draft was written for 0.7.16, and 50 source and documentation files had changed by 17 December 2026.
+- [ ] Check whether these pull requests were merged, because each can change a claim: #415 (MPI communication), #376 (Metal fixes), and #373 (renamed interpolation functions, which also affects `particle_grid_figure.jl`).
+- [ ] Confirm that CPU, CUDA, AMDGPU, and Metal tests pass on that commit. Link each job in README.md. Open the Buildkite jobs instead of trusting the overall status, because a GPU job that exits with status 3 does not fail the build. Say in README.md what Metal skips: currently the 3D RK4 test of `advection_MQS!`, and the example runs on Julia 1.10.
+- [ ] Regenerate the figure from that commit.
+
+**Done when** one commit has passing tests, a matching figure, and checked claims. If `main` gains source changes before submission, repeat this step.
+
+### 6. Compile and approve
+
+- [ ] Add the [Open Journals draft-PDF workflow](https://joss.readthedocs.io/en/latest/paper.html#github-action) as `.github/workflows/draft-pdf.yml`, with `paper-path: paper/paper.md`, run only when `paper/` changes. It needs no local Docker or Pandoc.
+- [ ] Check the PDF for author names, citations, the figure reference, and overflowing text. If the KernelAbstractions.jl reference looks wrong without a year, add the year of the cited Zenodo release.
+- [ ] Optional: ask someone outside the author list to install JustPIC and run one example, as the reviewers will.
+- [ ] All authors: approve the compiled PDF, including the AI disclosure.
+
+**Done when** every author has approved the same PDF.
+
+### 7. Submit and publish
+
+- [ ] Lead: recheck the journal requirements, then submit from a public branch that contains both the paper and the software. Declare the JustRelax JOSS paper and the GMD manuscript as related work.
+- [ ] Lead: answer reviewers without AI-written replies (translation is allowed). JOSS asks for a response within two weeks and changes within four to six.
+- [ ] After acceptance in review, tag a release, archive that exact version on Zenodo, and give JOSS the version and DOI. Update `.zenodo.json` first: it omits Metal and wrongly lists matrix-free solvers.
+
+**Done when** JOSS publishes the paper.

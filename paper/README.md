@@ -9,8 +9,8 @@ This is a working manuscript, not a submission-ready paper.
 - [paper.md](paper.md): manuscript in JOSS Markdown format.
 - [paper.bib](paper.bib): five references used in the draft.
 - [PLAN.md](PLAN.md): writing plan and remaining preparation work.
-- [generate_figures.jl](generate_figures.jl): reproducible CPU simulations and figure generation using the existing docs environment.
-- [figures/](figures/): PNG/PDF/SVG figures, plotted data, and validation metadata.
+- [particle_grid_figure.jl](particle_grid_figure.jl): CPU simulation and rendering of the figure, using the existing docs environment.
+- [figures/](figures/): the figure in two versions and its validation metadata.
 - [reference-MagmaThermoKinematics.pdf](reference-MagmaThermoKinematics.pdf): the supplied reference paper, moved from the repository root and renamed to prevent accidental overwrite.
 
 The reference PDF remains a local file excluded by the repository's existing
@@ -35,7 +35,7 @@ The reference PDF guides style only; no application results or figures were copi
 - [ ] Add further research uses if desired. Do not describe the JustRelax integration as independent external adoption: authors overlap.
 - [ ] Choose the reviewed release and verify its archive DOI. The JustRelax bibliography links JustPIC's concept DOI, `10.5281/zenodo.10212675`, and a historical v0.5.10 archive, `10.5281/zenodo.15704602`. Neither is asserted to be the DOI for the current checkout.
 - [ ] Run installation, CPU tests, and relevant backend checks for the reviewed revision; inspect the actual CI results.
-- [x] Include two numerical illustrations with a regenerating script and assertions; see the figure methods below.
+- [x] Include one numerical illustration with a regenerating script and assertions; see the figure methods below.
 - [ ] Compile with the JOSS toolchain and obtain coauthor approval.
 
 Author actions are also marked with HTML comments in the manuscript. Those comments
@@ -64,114 +64,52 @@ local checkout; remote `main` files may evolve.
 Run from the repository root using the existing docs environment:
 
 ```sh
-julia --startup-file=no --project=docs paper/generate_figures.jl
+julia --startup-file=no --project=docs -t auto paper/particle_grid_figure.jl
 ```
 
-If an older local docs manifest reports missing JustPIC dependencies, refresh it
-with `julia --startup-file=no --project=docs -e 'using Pkg; Pkg.resolve()'`.
+The script needs a display for GLMakie and takes about three minutes on ten
+threads. Add `--render-only` to redraw from `figures/particle_grid_data.jld2`
+without rerunning the simulation. Git ignores that file, so a fresh clone needs a
+full run first.
 
-The script uses the local JustPIC checkout resolved by `docs/Manifest.toml` and
-the existing CairoMakie, GLMakie, and JLD2 dependencies. GLMakie needs a working
-OpenGL display/context for the 3D render. It adds no packages or changes to
-the numerical library. Regular particle lattices make the square and 3D runs
-deterministic; the annulus run places particles randomly, so its errors vary
-slightly between runs.
-The plotted runs use Float64 on the CPU, with smaller Float32 cases checked first.
-
-**2D reversible vortex:** on the unit square,
-`u = sin(πx)² sin(2πy) cos(πt/3)` and
-`v = -sin(πy)² sin(2πx) cos(πt/3)`.
-The initial scalar is `exp(-((r - 0.14)/0.025)²)`, where
-`r = hypot(x - 0.5, y - 0.72)`. Grid values are interpolated onto particles once;
-particle values then remain attached to trajectories. The figure shows nodal
-reconstructions at times 0, 1.5, and 3 using one fixed colour scale. The initial
-panel is a particle reconstruction too, allowing a consistent return comparison.
-The 160² grid starts with sixteen particles per cell and reserves 64 slots per cell.
-There are 960 RK4 steps, with time amplitude sampled at each step midpoint.
-No injection is performed. Assertions require unchanged particle count, finite
-physical grid values, maximum trajectory return error below 0.002 unit lengths,
-and relative grid L2 return error below 0.02.
-
-**2D reversible vortex in an annulus** (bottom row of the vortex figure; the
-square case is the top row): particles move on a polar `(θ, r)` grid
-with `0.55 ≤ r ≤ 1`, periodic in `θ`, and the figure maps the result to
-Cartesian `x = r cos θ`, `y = r sin θ`. With `L = 0.45` and `s = (r - 0.55)/L`,
-the stream function `ψ = (2L/π) sin(πs)² (1 + cos θ)` gives
-`u_r = -(2L/(πr)) sin(πs)² sin θ` and `u_θ = -2 sin(2πs) (1 + cos θ)`, both
-multiplied by `cos(πt/3)`. The particles are advected with `(dθ/dt, dr/dt) =
-(u_θ/r, u_r)` and `periodic_1 = true` in `advection!` and `move_particles!`.
-The field is one vortex wrapped around the annulus and centred on the periodic
-seam `θ = 0`. Its velocity vanishes quadratically at both walls, so no particle
-leaves the domain. The initial scalar is the same ring as in the square case,
-centred at mid-radius and `θ = π/4`. The filament crosses the seam before it
-returns. The 512 × 64 grid starts with sixteen randomly placed particles per
-cell and reserves 64 slots per cell. A regular lattice is not used here: the
-strain packs lattice rows into lines with empty cells between them, and those
-cells leave grid vertices without particle support. `particle2grid!` only sees
-one side of the seam, because the periodic ghost cells are empty after
-`move_particles!`, so the two seam copies are averaged before plotting. The run
-uses 960 RK4 steps. The assertions are the same as in the square case, and the
-return error is measured in Cartesian coordinates. A 96 × 12 Float32 case runs
-240 steps with the same checks before the full run.
-
-**3D reversible deformation:** select regular-lattice particles satisfying
-`(hypot(x - 0.5, y - 0.5) - 0.25)² + (z - 0.5)² < 0.065²`.
-Use the divergence-free field
+**Flow:** on the unit cube,
 `u = 2sin(πx)² sin(2πy) sin(2πz)`,
 `v = -sin(πy)² sin(2πx) sin(2πz)`, and
 `w = -sin(πz)² sin(2πx) sin(2πy)`, all multiplied by `cos(πt/2)`.
-This field has zero normal velocity on the cube boundaries. The cloud stretches
-and folds until `t = 1`, then retraces its trajectories as the velocity reverses,
-recovering at `t = 2`. Colour follows each particle's initial azimuth.
-The grid has 48³ cells, initially eight particle candidates per cell before
-selecting the torus, and 64 slots per cell. The run uses 480 RK4 steps with
-midpoint-sampled amplitude and no injection. Assertions require unchanged
-particle count, finite snapshots inside the unit cube, and maximum particle
-return error below 0.002 unit lengths. All views use the same camera and
-coordinate limits of 0.1 to 0.9 on each axis. A 16³ Float32 case runs 240 steps
-with the same checks before the full run.
+The flow is divergence-free and has zero normal velocity on the cube faces. It
+reverses at `t = 1`, so exact trajectories return to their start at `t = 2`.
 
-Outputs are `vortex_transport.png/.pdf/.svg`, `deformation_3d.png/.pdf/.svg`,
-`figure_data.jld2`, and `validation.toml` under `figures/`. PNGs are rendered at
-3600 × 2700 pixels (vortex) and 3600 × 1680 pixels (3D deformation). The vortex PDF and SVG
-keep vector contours, streamlines, axes, and text over a raster scalar field. The 3D PDF and SVG
-embed the high-resolution GL render so its lighting is preserved. The JLD2 file stores the
-actual plotted snapshots. TOML metadata records sizes, steps, counts, errors,
-versions, source path, revision, and script/manifest hashes. These are
-illustrative checks, not a convergence study or a performance benchmark.
+**Particles:** the grid has 64³ cells with sixteen randomly placed particles per
+cell and 64 slots per cell. Random placement is required: the strain collapses a
+regular lattice into sheets with gaps that leave grid vertices without support.
+The material is the torus
+`(hypot(x - 0.5, y - 0.5) - 0.25)² + (z - 0.5)² < 0.07²`. The run takes 480 RK4
+steps in Float64 on the CPU, with the flow amplitude sampled at each step
+midpoint and no injection.
 
-To restyle the saved snapshots without rerunning either simulation:
+**Grid row:** `particle2grid!` transfers the material flag, which gives the
+material fraction at each vertex, and the cosine and sine of the starting
+azimuth, which give the color. Both are zero outside the material, so only the
+material sets the color. Each cube's volume is proportional to the fraction;
+fractions of 0.02 or less are not drawn.
 
-```sh
-julia --startup-file=no --project=docs paper/generate_figures.jl --render-only
-```
+**Checks:** the script stops if the particle count changes, if a grid vertex has
+no particle support, if a particle ends more than 0.002 from its start, or if
+material falls outside the plotted region. A 16³ Float32 run repeats the
+simulation checks. Particle counts, return errors, versions, and the revision are
+in `figures/particle_grid_validation.toml`. Random placement makes the counts and
+errors vary slightly between runs. These are illustrative checks, not a
+convergence study, a benchmark, or a test of GPU execution.
 
-The 3D cloud uses actual particle positions rendered as opaque spheres of radius
-0.0055 unit lengths, with warm key and cool fill lights, specular highlights, screen-space ambient occlusion
-(SSAO), anti-aliasing (FXAA), and translucent axis panels. These are visual depth
-cues, not simulated physical illumination or ray tracing. The cyclic `phase`
-colour map tracks initial azimuth across all panels; lighting modulates its
-apparent brightness. Particle sizes are illustrative, not physical radii.
-Both vortex rows share one fixed `batlow` scalar scale with white contours at 0.25 and
-0.65. No smoothing or fitted surface is introduced.
-All figures overlay streamlines computed from the same spatial velocity helpers
-used by their simulations. Faint curves show the time-independent spatial flow
-pattern, while arrows show the initial or reversed direction. At the midpoint,
-the temporal amplitude vanishes: the reference curves remain visible without
-arrowheads and do not represent nonzero instantaneous flow. The 3D curves are
-translucent and depth-tested against the opaque particles.
+**Outputs:** the paper uses `figures/particle_grid_transparent.png`, which has a
+transparent background and dark text. Its transparent pixels are stored as white,
+so software that ignores transparency shows a white background.
+`figures/particle_grid.png` is the same figure on a dark background, for talks and
+web pages.
 
-The earlier `torus_rotation` exports are retained for comparison; the manuscript
-and regeneration script now use `deformation_3d`.
-
-`--render-only` preserves `figure_data.jld2` and the original numerical
-`validation.toml`. A separate `rendering.toml` records the rendering script and
-cached-data hashes, renderer versions, and export method for either command.
-
-The figure folder locally overrides the repository's image/PDF/data ignore
-patterns so the new manuscript assets can be committed. The reference PDF
-remains excluded. GPU execution and equality between backends are not tested by
-these CPU runs.
+The trails in the first panel follow the flow at `t = 0` and fade in toward the
+arrowhead; their length does not show speed. The color map is `romaO`. Sphere
+size and lighting are visual aids.
 
 ## Validation and rendering
 
@@ -196,7 +134,7 @@ The Markdown source scan found no citation, label, or missing-image issues.
 All local links and required section headings were checked; the draft is within
 the 750–1750-word range.
 The figure-generation script has been run on the CPU, including its small
-Float32 checks; PNG and PDF figure layouts were visually inspected. This does
+Float32 checks; the PNG was visually inspected. This does
 not replace the package test suite or backend checks. The manuscript itself has
 not been compiled with the JOSS toolchain; Docker, Pandoc, and Quarto were absent
 from PATH during preparation. Its final PDF layout, font embedding, and rendered

@@ -1,0 +1,22 @@
+backend = "CPU"
+git_revision = "f805b7984e14fdbb5c50f17f5b18696d70d7f2c6"
+julia_version = "1.13.5"
+justpic_version = "0.7.19"
+
+[float32_check]
+cells_per_axis = 16
+material_particles = 1575
+max_grid_fraction_return_error = 1.9729137420654297e-5
+max_particle_return_error = 7.368409569608048e-6
+particles = 65536
+particles_per_cell = 16
+steps = 240
+
+[float64_plotted]
+cells_per_axis = 64
+material_particles = 101437
+max_grid_fraction_return_error = 5.960464477539063e-8
+max_particle_return_error = 7.3688437907879405e-9
+particles = 4194304
+particles_per_cell = 16
+steps = 480

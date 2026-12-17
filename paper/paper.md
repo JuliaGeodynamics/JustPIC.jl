@@ -142,104 +142,24 @@ An isolated benchmark environment records timings and execution metadata for
 particle and interpolation workloads. These facilities provide ways to evaluate
 a selected release.
 
-# Numerical illustrations
+# Numerical illustration
 
-Figures \ref{fig:vortex} and \ref{fig:deformation} isolate particle transport and
-particle–grid coupling using prescribed, nondimensional velocity fields on a
-unit square and unit cube, respectively. Both examples use fourth-order
-Runge–Kutta integration on the CPU, without particle injection; the generating
-script checks that particle counts remain unchanged.
+Figure \ref{fig:particlegrid} shows the two operations at the core of JustPIC: moving
+particles and transferring what they carry to a grid. A ring of material sits
+inside a unit cube filled with about 4.2 million randomly placed particles. A
+prescribed, divergence-free flow stretches and folds the ring until $t=1$, then
+reverses, so exact trajectories return every particle to its starting position
+at $t=2$. Particles are advected with the fourth-order Runge–Kutta scheme on the
+CPU, without injection.
 
-For the two-dimensional reversible vortex, the velocity is
+The bottom row is reconstructed from the particles alone, on a grid of $64^3$
+cells. Where the ring is stretched into sheets thinner than a cell, the grid
+records a partial material fraction, while the particles keep the sheet sharp.
+No particles are lost, and each returns to within $10^{-8}$ of its starting
+position, in units of the cube side. The script `paper/particle_grid_figure.jl`
+reproduces the figure and checks these results.
 
-$$
-\mathbf{u}(x,y,t)=
-\begin{pmatrix}
-\sin^2(\pi x)\sin(2\pi y)\\
--\sin^2(\pi y)\sin(2\pi x)
-\end{pmatrix}
-\cos\left(\frac{\pi t}{3}\right),
-\qquad (x,y)\in[0,1]^2,\quad 0\leq t\leq3.
-$$
-
-This field is divergence-free and has zero normal velocity at the boundaries.
-Its time-dependent factor reverses sign at $t=1.5$, and its integral over the
-full interval is zero, so exact trajectories retrace their paths and return to
-their initial positions at $t=3$. The transported scalar starts as a smooth ring,
-
-$$
-q_0(x,y)=\exp\left[-\left(\frac{r-0.14}{0.025}\right)^2\right],
-\qquad r=\sqrt{(x-0.5)^2+(y-0.72)^2}.
-$$
-
-Grid-to-particle interpolation assigns this field to sixteen particles per cell
-on a $160\times160$ grid. Each particle retains its scalar value as it moves,
-representing material transport governed by
-$\partial_t q+\mathbf{u}\cdot\nabla q=0$. Particle-to-grid interpolation
-reconstructs the three displayed snapshots. The middle panel shows stretching
-into a thin filament; the final panel shows recovery after reversal. All three
-panels, including the initial state, use the same reconstruction and colour
-scale. The 960-step integration samples the velocity amplitude at each step
-midpoint. The script checks finite reconstructions, particle return distances,
-and the relative grid-field return error.
-
-The lower row repeats the test in the annulus $0.55\leq r\leq1$. Particles move
-on a $512\times64$ polar grid in $(\theta, r)$ that is periodic in $\theta$,
-and the result is shown in Cartesian coordinates. With $L=0.45$ and
-$s=(r-0.55)/L$, the stream function
-$\psi=(2L/\pi)\sin^2(\pi s)(1+\cos\theta)\cos(\pi t/3)$ describes one vortex
-wrapped around the annulus, with zero velocity at both walls. The same ring,
-centred at mid-radius and $\theta=\pi/4$, crosses the periodic seam at
-$\theta=0$ and returns. Sixteen randomly placed particles per cell are used,
-because the strain packs a regular lattice into lines with empty cells between
-them.
-
-![Reversible vortex at $t=0$, $1.5$, and $3$ (left to right) on the unit square (a–c) and in an annulus advected on a polar grid periodic in $\theta$ (d–f). Colour shows the reconstructed scalar; white contours mark $q=0.25$ and $0.65$. Faint streamlines show the spatial flow pattern; arrows indicate the initial and reversed directions. At the midpoint the instantaneous velocity is zero, so the curves provide a reference pattern without arrowheads. \label{fig:vortex}](figures/vortex_transport.png)
-
-The three-dimensional example subjects a toroidal cloud to a reversible
-stretching and folding flow,
-
-$$
-\mathbf{u}(x,y,z,t)=
-\begin{pmatrix}
-2\sin^2(\pi x)\sin(2\pi y)\sin(2\pi z)\\
--\sin^2(\pi y)\sin(2\pi x)\sin(2\pi z)\\
--\sin^2(\pi z)\sin(2\pi x)\sin(2\pi y)
-\end{pmatrix}
-\cos\left(\frac{\pi t}{2}\right),
-\qquad (x,y,z)\in[0,1]^3,\quad 0\leq t\leq2.
-$$
-
-The three spatial derivatives cancel, making the prescribed flow
-divergence-free, and its normal velocity vanishes on the cube boundaries.
-Particles are selected from a regular lattice with eight candidates per cell
-on a $48^3$ grid, retaining those initially inside the torus
-
-$$
-\left[\sqrt{(x_0-0.5)^2+(y_0-0.5)^2}-0.25\right]^2
-+(z_0-0.5)^2<0.065^2.
-$$
-
-The initially compact ring develops opposing curled lobes and narrow strands as
-particles move through regions of different velocity. At $t=1$, the accumulated
-forward deformation is greatest: the cloud has folded out of its original plane
-while its coloured bands remain attached to the material. The time-dependent
-factor then changes sign, causing exact trajectories to retrace their paths and
-restore the torus at $t=2$. Colour encodes each particle's initial azimuth,
-$\phi_0=\operatorname{atan2}(y_0-0.5,x_0-0.5)$, allowing the rearrangement and
-recovery of material to be followed across all three panels.
-
-The run uses 480 integration steps with the amplitude sampled at step midpoints.
-All 18,304 selected particles are retained, and the maximum final displacement
-from their initial positions is $2.8\times10^{-9}$ unit lengths. The generating
-script also checks finite, in-domain snapshots and repeats the experiment at
-lower resolution in single precision. This example exercises three-dimensional
-advection and the relocation of particle-associated information across cell
-boundaries during substantial deformation. The rendered spheres represent
-individual particles; their lighting and illustrative size make the folded
-structure visible without fitting a surface to the cloud.
-
-![Twist, fold, recover: three-dimensional particle transport at $t=0$, $1$, and $2$ (left to right). A toroidal cloud stretches into opposing curled lobes and narrow strands, then recovers as the divergence-free flow reverses. Colour tracks initial particle azimuth, showing the rearrangement and restoration of material. Faint streamlines show the spatial flow pattern, with arrows before and after reversal; at the stationary midpoint, curves are shown only as a reference pattern. The camera, coordinate limits, and colour scale are identical across panels; coordinates are normalised by the cube side length. \label{fig:deformation}](figures/deformation_3d.png)
+![A ring of particles is folded by a reversible flow ($t=1$) and returns to its starting shape ($t=2$). Top: particles, with trails showing the flow at $t=0$. Bottom: the same material transferred to the grid, where cube volume shows the material fraction at each vertex. Color marks each particle's starting angle around the ring. \label{fig:particlegrid}](figures/particle_grid_transparent.png)
 
 # Research impact statement
 
@@ -275,8 +195,10 @@ concept DOI is recorded in README.md; version-specific metadata remains to check
 
 OpenAI Codex, using GPT-6, assisted with planning and drafting this manuscript,
 locating public references, and checking claims against repository files.
-Assistance also included preparing the bibliography, supporting writing notes,
-and the reproducible figure-generation script.
+Assistance also included preparing the bibliography and supporting writing notes.
+Claude Code, using Claude Fable 5.2, wrote the figure script and the text of the
+numerical illustration, and reviewed the writing plan with Claude Opus and Sonnet
+subagents.
 
 <!-- Authors: complete the history of AI use in software and documentation,
 confirm tool/model versions, and add the required statement of human review,
