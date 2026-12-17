@@ -9,3 +9,4 @@ public import JustPIC.CellLookup
 public import JustPIC.Integrators
 public import JustPIC.MoveLoops
 public import JustPIC.MarkerChain
+public import JustPIC.VelocityDivergence

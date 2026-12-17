@@ -228,7 +228,9 @@ particle by the three advection paths, in 2D and 3D:
 - **Fallback.** `reconstruct` selects linear interpolation outside interior cells, as both
   Julia paths do.
 
-The wall treatment of `advection_MQS!` (`src/Interpolations/MQS_walls.jl`) is not modeled.
+Of the wall treatment of `advection_MQS!` (`src/Interpolations/MQS_walls.jl`), the weights next to
+a wall and the wall strain rate are modeled in `JustPIC/VelocityDivergence.lean`; the choice of
+nodes and the tensor product over the axes are only tested.
 
 The field is a function of the node offset from the lower corner of the particle's cell. Node
 coordinates are arbitrary per axis (`X d k`), so refined grids are covered; a uniform grid has
@@ -248,6 +250,17 @@ coordinates are arbitrary per axis (`X d k`), so refined grids are covered; a un
 | `edge_midpoint` | The two MQS branches agree at the midpoint, where they switch. |
 | `edge_face` | MQS edges are continuous across cell faces on any grid. |
 | `edge_quadratic` | On a uniform grid and `q(x) = α + βx + γx²`, an MQS edge equals `q(t) + γ/4`: exact slope, constant offset. |
+
+`JustPIC/VelocityDivergence.lean` proves, with derivatives stated as centered differences, which are
+exact for quadratics:
+
+| Theorem | Statement |
+|---|---|
+| `linP_corrected2`, `linP_corrected3` | LinP equals linear interpolation plus `abs(t - 1/2) / 6` times the second difference, on any grid. |
+| `lineStrain_lower`, `lineStrain_upper` | Between a pressure node and a velocity node, the MQS strain rate interpolates the cell values with the linear weight times the ratio of the two cell widths. |
+| `mqs_divergence2`, `mqs_divergence3` | On a uniform grid the MQS divergence interpolates the discrete divergence of the cells, so a discretely divergence-free field stays divergence-free. |
+| `mqs_divergence_refined` | Where the width changes, a discretely divergence-free field gets a divergence proportional to the width ratio minus one and to the jump of the strain rate. |
+| `wall_strain1`, `wall_strain2`, `wall_joins`, `wall_residual` | Next to a wall, the normal and tangential weights of MQS give strain rates in one basis; the pieces join, no flow crosses the wall, and the strain rates at the wall cancel. |
 
 The exactness theorems need a field of characteristic zero. LinP additionally needs the
 pressure cell to have nonzero width, which holds on any strictly increasing grid.
