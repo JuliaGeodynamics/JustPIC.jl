@@ -78,8 +78,38 @@ $u_{m} = (1-t_y) u_{m}^{\text{bot}} + t_y u_{m}^{\text{top}}$
 The $u_y$ component uses the same construction with the roles of the two
 directions exchanged.
 
-On a refined grid the second difference of the nodes $x_0 < x_1 < x_2$ is
-weighted by their spacings $h_{01} = x_1 - x_0$ and $h_{12} = x_2 - x_1$:
+### MQS on refined grids
+
+On a uniform grid the divergence of MQS at any point is the multilinear
+interpolation of the discrete divergence of the surrounding cells, so a discretely
+divergence-free flow stays divergence-free between the nodes. `advection_MQS!`
+keeps this property on refined grids by applying the formulas above in index
+coordinates, where the grid is uniform, to the fluxes through the cell faces:
+
+1. Along each axis the local cell width $h$ is interpolated linearly, in the index
+   coordinate, between the cell centers. With the widths $h_0$ and $h_1$ of the two
+   cells around the particle, and its distance $d$ from the center of the first,
+
+   ```math
+   h = \sqrt{h_0^2 + 2 (h_1 - h_0) d}, \qquad a = \frac{2 d}{h_0 + h},
+   ```
+
+   where $a \in [0, 1]$ is the index coordinate from the first center.
+2. MQS interpolates the fluxes $U_x = u_x h_y$ and $U_y = u_y h_x$ (in 3D, velocity
+   times face area) at the index coordinates.
+3. The velocity is the flux over the local widths, $u_x = U_x / h(y)$ and
+   $u_y = U_y / h(x)$.
+
+The divergence of the velocity is that of the fluxes over the local cell volume,
+hence zero. The velocity is continuous and a uniform velocity is reproduced. It is
+second-order accurate where the cell width varies smoothly. Where the width jumps
+it is first-order accurate, because the node between two cells of different width
+maps to a point $(h_1 - h_0)/8$ away from it.
+
+With `advection_MQS!(...; mapped = false)`, and in `semilagrangian_advection_MQS!`,
+the velocities are interpolated instead. The second difference of the nodes
+$x_0 < x_1 < x_2$ is then weighted by their spacings $h_{01} = x_1 - x_0$ and
+$h_{12} = x_2 - x_1$:
 
 ```math
 \frac{2\left(h_{01} (u_2 - u_1) - h_{12} (u_1 - u_0)\right)}{h_{01} + h_{12}},
@@ -87,16 +117,16 @@ weighted by their spacings $h_{01} = x_1 - x_0$ and $h_{12} = x_2 - x_1$:
 
 which equals $u_0 - 2 u_1 + u_2$ on a uniform grid and vanishes for affine data.
 Two cells that share a node use the same three nodes there, so the interpolant
-stays continuous across cell faces.
+stays continuous across cell faces. It is second-order accurate also where the
+width jumps, but a discretely divergence-free flow gets a divergence proportional
+to $h_{12}/h_{01} - 1$ and to the change of the strain rate between the cells.
 
 ### MQS next to walls
 
 On a uniform grid, MQS is a B-spline whose coefficients are the grid velocities.
-Its divergence at any point is the multilinear interpolation of the discrete
-divergence of the surrounding cells, so a discretely divergence-free flow stays
-divergence-free between the nodes. `advection_MQS!` keeps this property up to the
-walls by ending the spline on them. Take $u_x$ in a cell of size $h$ next to a
-wall.
+`advection_MQS!` keeps it divergence-free up to the walls by ending the spline on
+them; on refined grids the same rules apply to the fluxes in index coordinates.
+Take $u_x$ in a cell of size $h$ next to a wall.
 
 - **Wall parallel to $x$** (e.g. the bottom). The wall velocity is the mean of
   the ghost node and the first node inside, $u_w = (u_g + u_1)/2$. The profile
@@ -120,15 +150,17 @@ $1.5h$ of the wall.
 
 Every boundary is a wall unless it is periodic, according to the `periodic_*`
 keywords, or shared with another MPI rank. Interpolation remains linear next to
-those boundaries, next to all boundaries of refined grids or of grids with fewer
-than three cells along an axis, and in `semilagrangian_advection_MQS!`.
+those boundaries, next to all boundaries of grids with fewer than three cells
+along an axis, with `mapped = false` on refined grids, and in
+`semilagrangian_advection_MQS!`.
 
 ## Exactness
 
 All three schemes reproduce affine velocity fields exactly in exact arithmetic,
 on uniform and refined grids. Near boundaries, LinP and MQS fall back to linear
 interpolation, which is also exact. The exception is `advection_MQS!` next to
-[walls](@ref "MQS next to walls") along which the velocity is sheared. For LinP this holds for a particle on
+[walls](@ref "MQS next to walls") along which the velocity is sheared and on
+[refined grids](@ref "MQS on refined grids"). For LinP this holds for a particle on
 either side of the cell midpoint, including exactly on it. MQS is continuous
 across cell faces and across the midpoint where its stencil switches. On a
 uniform grid and a field that is quadratic along the interpolated direction,

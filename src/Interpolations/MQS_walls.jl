@@ -24,7 +24,8 @@
 
 MQS velocity reconstruction for particle advection. `walls[d]` tells whether the lower and upper
 boundaries along direction `d` are walls, where the reconstruction stays divergence-free. Next to
-other boundaries (periodic or shared with another MPI rank) it is linear.
+other boundaries (periodic or shared with another MPI rank) it is linear. On refined grids it
+reconstructs the fluxes through the cell faces in index coordinates.
 """
 struct MQSVelocity{N}
     walls::NTuple{N, NTuple{2, Bool}}
@@ -46,10 +47,6 @@ end
     return wall_velocity(f, p, grid_vi, local_limits, dxi, V, idx, ntuple(d -> dxi[d][d], Val(N)))
 end
 
-# Refined grids: the divergence of MQS does not vanish away from walls either.
-@inline wall_velocity(::MQSVelocity, p, grid_vi, local_limits, dxi, V, idx, h) =
-    interp_velocity2particle_MQS(p, grid_vi, local_limits, dxi, V, idx)
-
 @inline function wall_velocity(
         f::MQSVelocity{N}, p, grid_vi, local_limits, dxi, V, idx, h::NTuple{N, Number}
     ) where {N}
@@ -66,6 +63,85 @@ end
     if !any(near .& iswall) || any(ncells .< 3) || any(distance .< 0)
         return interp_velocity2particle_MQS(p, grid_vi, local_limits, dxi, V, idx)
     end
+    return spline_velocity(p, grid_vi, dxi, V, idx, distance, iswall, high, ncells, h, h)
+end
+
+# Refined grids: MQS reconstructs the flux through the cell faces on a uniform index grid with unit
+# spacing, where it is divergence-free, and the velocity is the flux over the local widths of the
+# other axes. The position along an axis has the derivative `width(s)` with respect to the index
+# coordinate `s`, so the divergence of the velocity is that of the flux over the local cell volume.
+# `width` is linear between cell centers and constant between a wall and the first center, which
+# reproduces a uniform velocity. The widths enter through the weights across the component's axis
+# (`flux_weights`), so that the sums run over velocities as on a uniform grid.
+@inline function wall_velocity(
+        f::MQSVelocity{N}, p, grid_vi, local_limits, dxi, V, idx, h::NTuple{N, Any}
+    ) where {N}
+    T = eltype(V[1])
+    ncells = ntuple(d -> size(V[d], d) - 1, Val(N))
+    inside = ntuple(d -> grid_vi[d][d][1] <= p[d] <= grid_vi[d][d][ncells[d] + 1], Val(N))
+    if any(ncells .< 3) || !all(inside)
+        return interp_velocity2particle_MQS(p, grid_vi, local_limits, dxi, V, idx)
+    end
+    position = ntuple(Val(N)) do d
+        Base.@_inline_meta
+        index_position(convert(T, p[d]), grid_vi[d][d], h[d], idx[d], ncells[d])
+    end
+    high = ntuple(d -> position[d][2], Val(N))
+    distance = ntuple(d -> position[d][1], Val(N))
+    iswall = ntuple(d -> f.walls[d][1 + high[d]], Val(N))
+    if all(ntuple(d -> distance[d] >= (iswall[d] ? T(1.5) : one(T)), Val(N)))
+        return ntuple(Val(N)) do c
+            Base.@_inline_meta
+            interior_spline(V[c], Val(c), position)
+        end
+    end
+    width = ntuple(d -> position[d][3], Val(N))
+    return spline_velocity(p, grid_vi, dxi, V, idx, distance, iswall, high, ncells, h, width)
+end
+
+# Away from the boundaries the spline along the component's axis is one quadratic between two cell
+# centers, with the weights `normal` of the three nodes from `k` on. Across the axis the nodes are
+# the centers `k` and `k + 1`, which follow one ghost node.
+@inline function interior_spline(F, ::Val{C}, position::NTuple{N, Any}) where {C, N}
+    T = eltype(F)
+    v = zero(T)
+    for I in CartesianIndices(ntuple(d -> d == C ? 3 : 2, Val(N)))
+        w = prod(ntuple(d -> d == C ? position[d][5][I[d]] : position[d][6][I[d]], Val(N)))
+        node = ntuple(d -> position[d][4] + I[d] - (d == C), Val(N))
+        # `1 <= k < ncells` one cell or more away from the boundaries
+        v += w * @inbounds F[node...]
+    end
+    return v
+end
+
+# Distance to the closer boundary in index coordinates, whether that is the upper one, the local
+# width, the center `k` below the particle, and the weights for `interior_spline`. With `d` the
+# distance to that center and `h0`, `h1` the widths around the particle, the index coordinate `a`
+# from the center solves `d = h0 * a + (h1 - h0) * a^2 / 2`.
+@inline function index_position(p::T, x, h, seed, n) where {T}
+    i = find_parent_cell_bisection(p, x, seed)
+    d = p - convert(T, x[i])
+    hi = convert(T, getindex_dxi(h, i))
+    below = 2d < hi
+    k = i - below
+    h0 = below ? convert(T, getindex_dxi(h, max(k, 1))) : hi
+    h1 = below ? hi : convert(T, getindex_dxi(h, min(k + 1, n)))
+    d += below ? h0 / 2 : -h0 / 2
+    width = sqrt(h0^2 + 2 * (h1 - h0) * d)
+    a = 2d / (h0 + width)
+    high = 2k - 1 + 2a > n
+    # centers are at `k - 1/2`
+    distance = high ? (n - k) + (T(0.5) - a) : (k - 1) + (T(0.5) + a)
+    normal = ((1 - a)^2 / 2, T(0.5) + a - a^2, a^2 / 2)
+    tangential = ((1 - a) * h0 / width, a * h1 / width)
+    return max(distance, zero(T)), high, width, k, normal, tangential
+end
+
+@inline function spline_velocity(
+        p::NTuple{N, Any}, grid_vi, dxi, V, idx, distance, iswall, high, ncells, h, width
+    ) where {N}
+    T = eltype(distance)
+    wall = (distance .< T(1.5)) .& iswall
     return ntuple(Val(N)) do c
         Base.@_inline_meta
         # support lies outside the grid, across a boundary that is not a wall
@@ -73,7 +149,7 @@ end
         if any(unsupported)
             interp_velocity2particle(p, grid_vi[c], dxi[c], V[c], idx)
         else
-            mqs_wall(V, Val(c), distance, near .& iswall, high, ncells, h)
+            mqs_wall(V, Val(c), distance, wall, high, ncells, h, width)
         end
     end
 end
@@ -109,12 +185,27 @@ end
     end
 end
 
+# Width of the cell that holds node `k` across its axis; the wall belongs to the first cell
+@inline cell_width(h::Number, k, high, ncells) = h
+@inline function cell_width(h, k, high, ncells)
+    cell = max(k, 2) - 1
+    return @inbounds h[high ? ncells + 1 - cell : cell]
+end
+
+# Weights that interpolate fluxes and divide by the local width
+@inline flux_weights(nodes_weights, ::Number, width, high, ncells) = nodes_weights
+@inline function flux_weights((k, w), h, width, high, ncells)
+    return k, ntuple(j -> w[j] * convert(typeof(width), cell_width(h, k[j], high, ncells)) / width, Val(3))
+end
+
 @inline function mqs_wall(
-        V::NTuple{N, Any}, ::Val{C}, distance, wall, high, ncells, h
+        V::NTuple{N, Any}, ::Val{C}, distance, wall, high, ncells, h, width
     ) where {N, C}
     T = eltype(V[1])
     m, wm, wq = normal_weights(distance[C], wall[C])
-    tangential = ntuple(d -> tangential_weights(distance[d], wall[d]), Val(N))
+    tangential = ntuple(Val(N)) do d
+        flux_weights(tangential_weights(distance[d], wall[d]), h[d], width[d], high[d], ncells[d])
+    end
     v = zero(T)
     for I in CartesianIndices(ntuple(d -> d == C ? 1 : 3, Val(N)))
         w = prod(ntuple(d -> d == C ? one(T) : tangential[d][2][I[d]], Val(N)))
@@ -126,7 +217,7 @@ end
         if wall[C] && !iszero(wq)
             strain = wall_strain(V, Val(C), Base.setindex(K, 1, C), high, ncells, h)
             inward = high[C] ? -one(T) : one(T)
-            line += wq * (v1 + inward * convert(T, h[C]) / 4 * strain)
+            line += wq * (v1 + inward * convert(T, cell_width(h[C], 1, high[C], ncells[C])) / 4 * strain)
         end
         v += w * line
     end
@@ -147,7 +238,7 @@ end
     i = max(K[D], 2)
     dv = node_velocity(V, d, Base.setindex(K, i, D), high, ncells, Val(N)) -
         node_velocity(V, d, Base.setindex(K, i - 1, D), high, ncells, Val(N))
-    return (high[D] ? -dv : dv) / convert(eltype(V[D]), h[D])
+    return (high[D] ? -dv : dv) / convert(eltype(V[D]), cell_width(h[D], i, high[D], ncells[D]))
 end
 
 # Normal strain rate of component `C` on its own wall, at node `K` of the wall. The strain rates of

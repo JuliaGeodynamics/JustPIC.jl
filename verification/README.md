@@ -262,6 +262,20 @@ exact for quadratics:
 | `mqs_divergence_refined` | Where the width changes, a discretely divergence-free field gets a divergence proportional to the width ratio minus one and to the jump of the strain rate. |
 | `wall_strain1`, `wall_strain2`, `wall_joins`, `wall_residual` | Next to a wall, the normal and tangential weights of MQS give strain rates in one basis; the pieces join, no flow crosses the wall, and the strain rates at the wall cancel. |
 
+`JustPIC/VelocityMap.lean` covers refined grids, where `advection_MQS!` reconstructs the fluxes
+through the cell faces on an index grid (`index_position` and `flux_weights`). It works over the reals,
+because the map contains a square root, and proves for any positive cell widths:
+
+| Theorem | Statement |
+|---|---|
+| `mapIndex_solves`, `mapIndex_centers` | `index_position` solves the quadratic equation of the map, which takes cell centers to cell centers. |
+| `mapWidth_lerp`, `mapIndex_deriv` | The local width interpolates the cell widths, and the index coordinate has the derivative one over the local width. |
+| `mapped_divergence2`, `mapped_divergence3` | If the fluxes of every cell balance, the normal strain rates exist at every point strictly between the centers and sum to zero, in 2D and 3D. |
+| `between_centers` | The hypotheses of these theorems hold at every such point. |
+| `mapped_uniform` | A uniform velocity is reproduced. |
+
+Next to a wall the widths are constant, so the wall theorems above apply in index coordinates.
+
 The exactness theorems need a field of characteristic zero. LinP additionally needs the
 pressure cell to have nonzero width, which holds on any strictly increasing grid.
 `pressure_affine` holds for both values of `up`. Julia therefore only has to derive the node

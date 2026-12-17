@@ -1,5 +1,5 @@
 """
-    advection_MQS!(particles, method, V, dt; periodic_1=false, periodic_2=false, periodic_3=false)
+    advection_MQS!(particles, method, V, dt; mapped=true, periodic_1=false, periodic_2=false, periodic_3=false)
 
 Advect particles using the modified quadratic spline (`MQS`) velocity
 interpolation scheme.
@@ -7,13 +7,21 @@ interpolation scheme.
 Compared with `advection!`, this method reconstructs staggered velocities with
 `MQS` where enough stencil support is available.
 
-On uniform grids with at least three cells per axis, the reconstruction of a
-discretely divergence-free velocity stays divergence-free up to the walls, i.e.
-all boundaries that are neither periodic nor shared with another MPI rank. The
+On grids with at least three cells per axis, the reconstruction of a discretely
+divergence-free velocity stays divergence-free up to the walls, i.e. all
+boundaries that are neither periodic nor shared with another MPI rank. The
 boundary condition is read from the ghost nodes of `V`, which must be filled.
 Next to a wall with a sheared tangential velocity, such as a no-slip wall, the
 velocity is first-order accurate. Next to other boundaries, and next to all
-boundaries of other grids, the interpolation is linear.
+boundaries of smaller grids, the interpolation is linear.
+
+On refined grids this is achieved by interpolating the fluxes through the cell
+faces in index coordinates. The velocity is second-order accurate where the cell
+width varies smoothly and first-order where it jumps. With `mapped = false` the
+velocities are interpolated instead, with a correction weighted by the node
+spacings: second-order accurate on any refined grid, but divergence-free only
+where neighboring cells are equally wide, and linear next to all boundaries. On
+uniform grids `mapped` has no effect.
 
 The public entry point reads the staggered velocity coordinates and spacing from
 `particles.xi_vel` and `particles.di.velocity`.
@@ -27,6 +35,7 @@ advection_MQS!(
     V,
     dt,
     ;
+    mapped = true,
     periodic_1 = false,
     periodic_2 = false,
     periodic_3 = false,
@@ -37,6 +46,7 @@ advection_MQS!(
     particles.xi_vel,
     dt,
     particles.di.velocity;
+    mapped = mapped,
     periodic_1 = periodic_1,
     periodic_2 = periodic_2,
     periodic_3 = periodic_3,
@@ -49,6 +59,7 @@ function advection_MQS!(
         grid_vi::NTuple{N, NTuple{N}},
         dt,
         dxi;
+        mapped = true,
         periodic_1 = false,
         periodic_2 = false,
         periodic_3 = false,
@@ -61,7 +72,8 @@ function advection_MQS!(
     # compute local limits (i.e. domain or MPI rank limits)
     local_limits = inner_limits(grid_vi)
     periodicity = periodic_1, periodic_2, periodic_3
-    interpolation_fn = MQSVelocity(wall_sides(periodicity[1:N]))
+    isrefined = any(d -> dxi[d][d] isa AbstractVector, 1:N)
+    interpolation_fn = isrefined && !mapped ? interp_velocity2particle_MQS : MQSVelocity(wall_sides(periodicity[1:N]))
     domain_limits = physical_domain_limits(particles)
 
     # recast integrator/timestep to the particle precision (see advection!)
