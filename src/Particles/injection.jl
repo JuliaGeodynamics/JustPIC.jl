@@ -73,9 +73,14 @@ function _inject!(scheme, particles, phases, args, fields, grid, grid_center, di
     # Neighbor cells are read only through donor slots, and only non-donor slots of the
     # thread's own cell are written, so all cells run concurrently.
     donor = _copy(index)
+    ni = inner_size(index)
+    # PoCL needs (private memory × work-group size) of thread stack; its default groups of
+    # up to 4096 work-items overflow that stack for this kernel (#403, #413).
+    workgroupsize = ntuple(d -> ifelse(d == 1, 64, 1), Val(length(ni)))
     launch!(
-        ka_backend(index), inject_kernel!, inner_size(index),
-        scheme, phases, args, fields, layouts, coords, index, donor, grid, grid_center, di, di_center, min_xcell
+        ka_backend(index), inject_kernel!, ni,
+        scheme, phases, args, fields, layouts, coords, index, donor, grid, grid_center, di, di_center, min_xcell;
+        workgroupsize
     )
     return nothing
 end

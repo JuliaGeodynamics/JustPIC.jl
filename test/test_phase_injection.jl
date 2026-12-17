@@ -347,3 +347,29 @@ end
         @test_throws "mixed precision is not supported" inject_particles!(particles, (pX,), (T,); scheme = :least_squares)
     end
 end
+
+# Grids big enough for PoCL's default work-groups of thousands of work-items, whose stack
+# use overflowed the CPU backend's threads (#403, #413).
+function injection_large_grid(::Val{N}, scheme, ni, nargs) where {N}
+    xv = ntuple(d -> collect(range(zero(FT), one(FT); length = ni[d] + 1)), Val(N))
+    particles = thin_particles!(init_particles(backend, 2^N, 3 * 2^N, 2^N, injection_grids(xv)...), 2)
+    phases, = init_cell_arrays(particles, Val(1))
+    fill!(phases.data, FT(1))
+    args = init_cell_arrays(particles, Val(nargs))
+    foreach(A -> fill!(A.data, FT(0.5)), args)
+    fields = ntuple(_ -> TA(backend)(rand(FT, ni .+ 1)), nargs)
+    before = count(Array(particles.index.data))
+    inject_particles_phase!(particles, phases, args, fields; scheme)
+    active = Array(particles.index.data)
+    @test count(active) > before
+    @test all(==(FT(1)), Array(phases.data)[active])
+    @test all(A -> all(x -> zero(FT) ≤ x ≤ one(FT), Array(A.data)[active]), args)
+    return
+end
+
+@testset "Injection on large grids" begin
+    for scheme in (:grid, :least_squares)
+        @testset "2D $scheme, 8 fields" injection_large_grid(Val(2), scheme, (80, 20), 8)
+    end
+    @testset "3D grid" injection_large_grid(Val(3), :grid, (32, 32, 32), 1)
+end
