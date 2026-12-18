@@ -65,7 +65,7 @@ theorem linP_affine [CharZero K] (N c : Nat) (hN : N = 2 ∨ N = 3) (hc : 1 ≤ 
 
 /-- Every velocity node a LinP triple reads lies within `[-1, 2]` of the cell's corner along
 the component's axis and within `[0, 1]` across it, so an interior cell (`2 ≤ i ≤ n - 2` on
-every axis) reads only valid indices and the clamps in `interpolate_V_to_P` change nothing. -/
+every axis) reads only valid indices. -/
 theorem node_offsets :
     ∀ N ∈ [2, 3], ∀ c ∈ (List.range N).map (· + 1), ∀ up ∈ [false, true],
       ∀ r ∈ tripleRows N, ∀ k ∈ [0, 1, 2], ∀ d ∈ List.range N,
