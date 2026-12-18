@@ -95,6 +95,7 @@ end
 
 Base.size(x::CachedNodes) = size(x.grid)
 Base.IndexStyle(::Type{<:CachedNodes}) = IndexLinear()
+@inline isuniform(::CachedNodes) = true
 Base.@propagate_inbounds function Base.getindex(x::CachedNodes, i::Int)
     @boundscheck checkbounds(x.grid, i)
     j = i - x.seed + 2

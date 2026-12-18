@@ -219,11 +219,11 @@ particle by the three advection paths, in 2D and 3D:
 
 - **Linear.** `interp_velocity2particle` interpolates the cell corners returned by
   `extract_field_corners`.
-- **LinP.** `interp_velocity2particle_LinP` combines the linear value with `VP`, using
-  weights 2/3 and 1/3. `VP` copies the stencil tables of `augment_offset`, the rows that
-  `interpolate_V_to_P` reads, the `swap_F` permutation, and the pressure cell of
-  `pressure_cell`.
-- **MQS.** `MQS` in `src/Interpolations/MQS.jl`, with each corrected edge (`mqs_edge`,
+- **LinP.** `linP` combines the linear value with `VP`, the interpolation from the velocities
+  averaged to the pressure nodes, using weights 2/3 and 1/3. Julia evaluates the equivalent
+  form "linear plus weighted second difference" (`LinP` in `src/Interpolations/MQS.jl`). The
+  equivalence is not proved here; the fixture below checks the Julia values against `linP`.
+- **MQS.** `MQS` in `src/Interpolations/MQS.jl`, with each corrected edge (`corrected_edge`,
   `second_difference`) and every plane taken from the same nodes as Julia.
 - **Fallback.** `reconstruct` selects linear interpolation outside interior cells, as both
   Julia paths do.
@@ -246,7 +246,7 @@ coordinates are arbitrary per axis (`X d k`), so refined grids are covered; a un
 | `mqs_affine` | MQS is exact for affine fields on any grid, for every component. |
 | `reconstruct_affine` | With the boundary fallback, every scheme is exact for affine fields. |
 | `node_offsets` | LinP reads nodes within `[-1, 2]` of the corner along `c` and `[0, 1]` across it. |
-| `interior_reads` | In an interior cell (`2 ≤ i ≤ n - 2` on every axis) those offsets give valid indices, so the clamps in `interpolate_V_to_P` change nothing; MQS reads the same range. |
+| `interior_reads` | In an interior cell (`2 ≤ i ≤ n - 2` on every axis) those offsets give valid indices, so no index needs clamping; MQS reads the same range. |
 | `edge_midpoint` | The two MQS branches agree at the midpoint, where they switch. |
 | `edge_face` | MQS edges are continuous across cell faces on any grid. |
 | `edge_quadratic` | On a uniform grid and `q(x) = α + βx + γx²`, an MQS edge equals `q(t) + γ/4`: exact slope, constant offset. |
@@ -278,9 +278,7 @@ Next to a wall the widths are constant, so the wall theorems above apply in inde
 
 The exactness theorems need a field of characteristic zero. LinP additionally needs the
 pressure cell to have nonzero width, which holds on any strictly increasing grid.
-`pressure_affine` holds for both values of `up`. Julia therefore only has to derive the node
-offset (`offset_LinP`) and the pressure cell (`pressure_cell`) from the same comparison, and it
-does. Floating-point rounding of that comparison cannot break exactness.
+`pressure_affine` holds for both values of `up`.
 
 `ExportVelocity.lean` emits 100 cases: uniform and refined grids, 2D and 3D, every component,
 both halves of the cell, a corner, and the exact midpoint, each on an affine field and on a

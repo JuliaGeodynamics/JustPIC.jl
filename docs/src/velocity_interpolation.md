@@ -22,6 +22,15 @@ where $u_L$ is the bi- or trilinear interpolation from velocity nodes to the
 particle, $u_P$ is the interpolation from pressure nodes to the particle, and
 $A = 2/3$ is an empirical coefficient.
 
+This is the linear interpolation with a correction. For the $u_x$ component, each
+edge along $x$ gets
+
+$\frac{1-A}{2} \left|t_x - \frac{1}{2}\right| \, \delta^2 u$
+
+where $\delta^2 u$ is the second difference along $x$ over the three nodes closest
+to the particle. JustPIC evaluates this form. [MQS](@ref "Modified Quadratic Spline")
+differs only in the weight, $\frac{1}{2} \left(t_x - \frac{1}{2}\right)^2$.
+
 ![LinP velocity interpolation stencil](assets/LinP.png)
 
 ## Modified Quadratic Spline

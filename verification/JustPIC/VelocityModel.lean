@@ -40,9 +40,9 @@ def corners : Nat → List (List Int)
 def linear (N : Nat) (F : List Int → K) (t : List K) : K :=
   lerpJ ((corners N).map F) t
 
-/-! ## LinP (`advection_LinP.jl`) -/
+/-! ## LinP, defined from the pressure nodes -/
 
-/-- `augment_offset(Val(c))`: rows of three node offsets along x, y, and z. -/
+/-- Rows of three node offsets along x, y, and z. -/
 def augment : Nat → List (List Int) × List (List Int) × List (List Int)
   | 1 => ([[-1, 0, 1], [-1, 0, 1], [-1, 0, 1], [-1, 0, 1]],
           [[0, 0, 0], [1, 1, 1], [0, 0, 0], [1, 1, 1]],
@@ -54,21 +54,20 @@ def augment : Nat → List (List Int) × List (List Int) × List (List Int)
           [[0, 0, 0], [1, 1, 1], [0, 0, 0], [1, 1, 1]],
           [[-1, 0, 1], [-1, 0, 1], [-1, 0, 1], [-1, 0, 1]])
 
-/-- Rows `(x, y, z)` of `augment` that `interpolate_V_to_P` reads for each node triple. -/
+/-- Rows `(x, y, z)` of `augment` of each node triple. -/
 def tripleRows : Nat → List (Nat × Nat × Nat)
   | 2 => [(0, 0, 0), (1, 1, 1)]
   | _ => [(0, 0, 0), (1, 1, 1), (2, 0, 2), (3, 1, 3)]
 
-/-- `swap_F`: the pressure values, reordered into Julia corner order. -/
+/-- The pressure values, reordered into Julia corner order. -/
 def swap (N c : Nat) : List Nat :=
   if c = 1 then List.range (2 ^ N)
   else if N = 2 then [0, 2, 1, 3]
   else if c = 2 then [0, 2, 1, 3, 4, 6, 5, 7]
   else [0, 4, 2, 6, 1, 5, 3, 7]
 
-/-- Offset of node `k` of a triple. `up` is the pressure-cell choice shared by
-`offset_LinP` and `correct_xci_to_pressure_point`: the particle lies past the cell midpoint
-along `c`. -/
+/-- Offset of node `k` of a triple. `up` is the choice of pressure cell: the
+particle lies past the cell midpoint along `c`. -/
 def node (N c : Nat) (up : Bool) (r : Nat × Nat × Nat) (k : Nat) : List Int :=
   let tables := augment c
   let shift : Nat → Int := fun d => if d = c ∧ up then 1 else 0
@@ -76,13 +75,13 @@ def node (N c : Nat) (up : Bool) (r : Nat × Nat × Nat) (k : Nat) : List Int :=
    (tables.2.1.getD r.2.1 []).getD k 0 + shift 2,
    (tables.2.2.getD r.2.2 []).getD k 0 + shift 3].take N
 
-/-- Velocity averaged to the two pressure nodes of each triple, before `swap_F`. -/
+/-- Velocity averaged to the two pressure nodes of each triple, before `swap`. -/
 def pressureValues (N c : Nat) (up : Bool) (F : List Int → K) : List K :=
   (tripleRows N).flatMap fun r =>
     [(F (node N c up r 0) + F (node N c up r 1)) / 2,
      (F (node N c up r 2) + F (node N c up r 1)) / 2]
 
-/-- Normalized coordinates in the pressure cell (`pressure_cell`). Along `c` its nodes are the
+/-- Normalized coordinates in the pressure cell. Along `c` its nodes are the
 midpoints of the velocity nodes `o - 1, o` and `o, o + 1`, where `o` is 1 when `up`. -/
 def pressureCoords (c : Nat) (up : Bool) (X : Axes K) (t : List K) : List K :=
   let o : Int := if up then 1 else 0
@@ -96,7 +95,7 @@ def pressure (N c : Nat) (up : Bool) (X : Axes K) (F : List Int → K) (t : List
   let values := pressureValues N c up F
   lerpJ ((swap N c).map fun r => values.getD r 0) (pressureCoords c up X t)
 
-/-- `interp_velocity2particle_LinP` away from the boundary, with `A = 2/3`. -/
+/-- LinP away from the boundary, with `A = 2/3`. -/
 def linP (N c : Nat) (up : Bool) (X : Axes K) (F : List Int → K) (t : List K) : K :=
   2 / 3 * linear N F t + (1 - 2 / 3) * pressure N c up X F t
 
@@ -106,8 +105,8 @@ def linP (N c : Nat) (up : Bool) (X : Axes K) (F : List Int → K) (t : List K) 
 def secondDifference (x0 x1 x2 v0 v1 v2 : K) : K :=
   2 * ((x1 - x0) * (v2 - v1) - (x2 - x1) * (v1 - v0)) / (x2 - x0)
 
-/-- `mqs_edge`: `lerp` of `v0, v1` plus the correction from the three nodes nearest the
-particle; `x k` is the coordinate of the node at offset `k` along the edge. -/
+/-- `corrected_edge` for MQS: `lerp` of `v0, v1` plus the correction from the three nodes
+nearest the particle; `x k` is the coordinate of the node at offset `k` along the edge. -/
 def edge [LinearOrder K] (x : Int → K) (t vm v0 v1 v2 : K) : K :=
   lerp t v0 v1 + 1 / 2 * (t - 1 / 2) ^ 2 *
     if t < 1 / 2 then secondDifference (x (-1)) (x 0) (x 1) vm v0 v1

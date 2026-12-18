@@ -132,48 +132,12 @@ end
     dxi = @dxi di indices...
 
     # normalize particle coordinates
-    tL = normalize_coordinates(p_i, xci, dxi)
-    # Interpolate field F onto particle
-    VL = lerp(Fi, tL)
-
-    V = if all(1 .< indices .< size(F) .- 1)
-        lerp(linp_corners(F, Fi, indices, p_i, xci, dxi, tL, xi_vx[N], Val(N)), tL)
+    t = normalize_coordinates(p_i, xci, dxi)
+    # the stencil along the component's axis does not fit next to a boundary
+    return if all(1 .< indices .< size(F) .- 1)
+        LinP(F, xi_vx[N], Fi, t, indices..., Val(N))
     else
-        VL
-    end
-
-    return V
-end
-
-# LinP is `(2L + P) / 3` on every edge along the component's axis `D`, where `L` is linear between
-# the edge's nodes and `P` linear between the two pressure nodes around the particle, the
-# midpoints of the node pairs `(i - 1, i)` and `(i, i + 1)`, with `i` shifted by `offset_LinP`.
-# Across the axis both are multilinear with the same weights, so LinP is the multilinear
-# interpolation of the corner values `Fi`, each raised by `(P - L) / 3` of its edge. Every edge
-# reads one node besides its corners.
-@inline function linp_corners(F, Fi::NTuple{M}, indices::NTuple{N}, p, xci, dxi, t, x, ::Val{D}) where {M, N, D}
-    i = indices[D]
-    high = offset_LinP(xci[D], p[D], dxi[D]) == 1
-    io = ifelse(high, i + 2, i - 1)
-    xa = high ? (x[i] + x[i + 1]) / 2 : (x[i - 1] + x[i]) / 2
-    xb = high ? (x[i + 1] + x[i + 2]) / 2 : (x[i] + x[i + 1]) / 2
-    s = (p[D] - xa) / (xb - xa)
-    bit = 1 << (D - 1)
-    # edge `e` joins the corners `m0` and `m0 + bit` (zero-based, first axis fastest)
-    correction = ntuple(Val(M ÷ 2)) do e1
-        Base.@_inline_meta
-        e = e1 - 1
-        m0 = (e & (bit - 1)) | ((e & ~(bit - 1)) << 1)
-        v0, v1 = Fi[m0 + 1], Fi[m0 + bit + 1]
-        # in range inside the guard of the caller; bounds checks stall Metal shader compilation
-        vo = @inbounds F[ntuple(d -> d == D ? io : indices[d] + ((m0 >> (d - 1)) & 1), Val(N))...]
-        a, b = high ? ((v0 + v1) / 2, (v1 + vo) / 2) : ((vo + v0) / 2, (v0 + v1) / 2)
-        (a + s * (b - a) - (v0 + t[D] * (v1 - v0))) / 3
-    end
-    return ntuple(Val(M)) do m1
-        Base.@_inline_meta
-        m = m1 - 1
-        Fi[m1] + correction[(m & (bit - 1)) | ((m >> D) << (D - 1)) + 1]
+        lerp(Fi, t)
     end
 end
 
@@ -200,8 +164,4 @@ end
             return Fi, cells, indices
         end
     end
-end
-
-@inline function offset_LinP(xi_corner, xi_particle, dxi)
-    return +(xi_particle > xi_corner + dxi / 2)
 end

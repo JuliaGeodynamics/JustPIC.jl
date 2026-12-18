@@ -724,6 +724,20 @@ function flip_test_particles(::Val{D}) where {D}
     return JustPIC.init_particles(backend, nxcell, nxcell, 1, grids...)
 end
 
+@testset "Uniform coordinates as ranges and vectors $(N)D" for N in (2, 3)
+    F = rand(FT, ntuple(_ -> 6, N)...)
+    x = LinRange(FT(0), FT(1), 6)
+    nodes = JustPIC.cache_nodes(x, 2)
+    idx = ntuple(_ -> 2, N)
+    v = JustPIC.field_corners(F, idx)
+    for f in (JustPIC.LinP, JustPIC.MQS), c in 1:N, _ in 1:10
+        t = ntuple(_ -> rand(FT), N)
+        expected = f(F, collect(x), v, t, idx..., Val(c))
+        @test f(F, x, v, t, idx..., Val(c)) ≈ expected
+        @test f(F, nodes, v, t, idx..., Val(c)) ≈ expected
+    end
+end
+
 # linear field c ⋅ x sampled on the tuple of coordinate vectors `xs`
 linear_field(xs, c) = TA(backend)(FT[sum(c .* x) for x in Iterators.product(map(collect, xs)...)])
 
