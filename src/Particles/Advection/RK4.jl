@@ -36,16 +36,21 @@ end
         periodicity,
         domain_limits,
     ) where {N, F}
+    # One call site for the four stages: an interpolation with a large rare branch (the walls of
+    # `MQSVelocity`) inlined four times makes the kernels about twice as slow on the CPU. Halving
+    # is exact, so the stage points are p0 + dt k / 2 and p0 + dt k to the last bit.
+    k = interpolation_fn(p0, grid_vi, local_limits, dxi, V, idx)
+    sum_k = k
+    stage = 2
+    while stage <= 4
+        step = stage == 4 ? dt : dt / 2
+        p = wrap_position(p0 .+ step .* k, periodicity, domain_limits)
+        k = interpolation_fn(p, grid_vi, local_limits, dxi, V, idx)
+        sum_k = stage == 4 ? sum_k .+ k : sum_k .+ 2 .* k
+        stage += 1
+    end
 
-    k1 = interpolation_fn(p0, grid_vi, local_limits, dxi, V, idx)
-    p1 = wrap_position(p0 .+ dt .* k1 ./ 2, periodicity, domain_limits)
-    k2 = interpolation_fn(p1, grid_vi, local_limits, dxi, V, idx)
-    p2 = wrap_position(p0 .+ dt .* k2 ./ 2, periodicity, domain_limits)
-    k3 = interpolation_fn(p2, grid_vi, local_limits, dxi, V, idx)
-    p3 = wrap_position(p0 .+ dt .* k3, periodicity, domain_limits)
-    k4 = interpolation_fn(p3, grid_vi, local_limits, dxi, V, idx)
-
-    p = @. p0 + dt * (k1 + 2 * k2 + 2 * k3 + k4) / 6
+    p = @. p0 + dt * sum_k / 6
 
     return wrap_position(p, periodicity, domain_limits)
 end

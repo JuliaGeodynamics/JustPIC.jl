@@ -137,15 +137,7 @@ end
     VL = lerp(Fi, tL)
 
     V = if all(1 .< indices .< size(F) .- 1)
-        # interpolate velocity to pressure nodes
-        FP = interpolate_V_to_P(F, xci, p_i, dxi, Val(N), indices...)
-        # FP    = Fi
-        xci_P, dxi_P = pressure_cell(xci, dxi, p_i, xi_vx[N], indices[N], Val(N))
-        tP = normalize_coordinates(p_i, xci_P, dxi_P)
-        # Interpolate field F from pressure node onto particle
-        VP = lerp(FP, tP)
-        A = convert(eltype(F), 2 / 3)
-        A * VL + (1 - A) * VP
+        lerp(linp_corners(F, Fi, indices, p_i, xci, dxi, tL, xi_vx[N], Val(N)), tL)
     else
         VL
     end
@@ -153,27 +145,36 @@ end
     return V
 end
 
-# Since the cell-center grid is offset by dxᵢ/2 w.r.t the velocity grid,
-# we need to correct the index of the lower-left corner coordinate
-# with ±1
-#  x------□------x------□------x------□------x
-#  |      |      |      |      |      |      |
-#  |      |      |      |      |      |      |  x: velocity nodes
-#  |      |      |      |      |      |      |  □: pressure nodes
-#  |      |      |      |      |      |      |
-#  |      |      |      |      |      |      |
-#  x------□------x------□------x------□------x
-#     (x-1/2,y)       (i,j)       (x+1/2,y)
-
-# Corner and widths of the pressure cell whose nodes `interpolate_V_to_P` reads. Along `D`
-# these nodes are the midpoints of the velocity nodes `i - 1, i` and `i, i + 1`, with `i`
-# shifted by `offset_LinP` as in `interpolate_V_to_P`; on a refined grid the cell is not a
-# shifted copy of the velocity cell.
-@inline function pressure_cell(xci::NTuple{N}, dxi::NTuple{N}, p, x, i, ::Val{D}) where {N, D}
-    i += offset_LinP(xci[D], p[D], dxi[D])
-    lower = (x[i - 1] + x[i]) / 2
-    width = (x[i + 1] - x[i - 1]) / 2
-    return Base.setindex(xci, lower, D), Base.setindex(dxi, width, D)
+# LinP is `(2L + P) / 3` on every edge along the component's axis `D`, where `L` is linear between
+# the edge's nodes and `P` linear between the two pressure nodes around the particle, the
+# midpoints of the node pairs `(i - 1, i)` and `(i, i + 1)`, with `i` shifted by `offset_LinP`.
+# Across the axis both are multilinear with the same weights, so LinP is the multilinear
+# interpolation of the corner values `Fi`, each raised by `(P - L) / 3` of its edge. Every edge
+# reads one node besides its corners.
+@inline function linp_corners(F, Fi::NTuple{M}, indices::NTuple{N}, p, xci, dxi, t, x, ::Val{D}) where {M, N, D}
+    i = indices[D]
+    high = offset_LinP(xci[D], p[D], dxi[D]) == 1
+    io = ifelse(high, i + 2, i - 1)
+    xa = high ? (x[i] + x[i + 1]) / 2 : (x[i - 1] + x[i]) / 2
+    xb = high ? (x[i + 1] + x[i + 2]) / 2 : (x[i] + x[i + 1]) / 2
+    s = (p[D] - xa) / (xb - xa)
+    bit = 1 << (D - 1)
+    # edge `e` joins the corners `m0` and `m0 + bit` (zero-based, first axis fastest)
+    correction = ntuple(Val(M ÷ 2)) do e1
+        Base.@_inline_meta
+        e = e1 - 1
+        m0 = (e & (bit - 1)) | ((e & ~(bit - 1)) << 1)
+        v0, v1 = Fi[m0 + 1], Fi[m0 + bit + 1]
+        # in range inside the guard of the caller; bounds checks stall Metal shader compilation
+        vo = @inbounds F[ntuple(d -> d == D ? io : indices[d] + ((m0 >> (d - 1)) & 1), Val(N))...]
+        a, b = high ? ((v0 + v1) / 2, (v1 + vo) / 2) : ((vo + v0) / 2, (v0 + v1) / 2)
+        (a + s * (b - a) - (v0 + t[D] * (v1 - v0))) / 3
+    end
+    return ntuple(Val(M)) do m1
+        Base.@_inline_meta
+        m = m1 - 1
+        Fi[m1] + correction[(m & (bit - 1)) | ((m >> D) << (D - 1)) + 1]
+    end
 end
 
 @generated function corner_field_nodes_LinP(
@@ -201,190 +202,6 @@ end
     end
 end
 
-# Interpolates velocity from velocity-grid to pressure nodes
-#      P[i,j+1]     P[i+1,j+1]
-# V[i-1,j+1]   V[i,j+1]    V[i+1,j+1]
-#  x------□------x------□------x
-#  |      |      |      |      |
-#  |      |      |      |      |  x: velocity nodes
-#  |      |      |   ⊕  |      |  □: pressure nodes
-#  |      |      |      |      |  ⊕: particle
-#  |      |      |      |      |
-#  x------□------x------□------x
-# V[i-1,j]     V[i,j]       V[i+1,j]
-#      P[i,j]         P[i+1,j]
-function interpolate_V_to_P(F, xi_corner, xi_particle, dxi, ::Val{N}, i, j) where {N}
-    # this is the dimension we are dealing with
-    # 1 => x
-    # 2 => y
-    VN = Val(N)
-    nx, ny = size(F)
-    # +0 or +1 offset to find the pressure corner
-    i += offset_LinP_x(VN, xi_corner, xi_particle, dxi)
-    j += offset_LinP_y(VN, xi_corner, xi_particle, dxi)
-    offsetᵢ, offsetⱼ, = augment_offset(VN)
-
-    # velocity at velocity corners
-    F00 = F[clamp(i + offsetᵢ[1][1], 1, nx), clamp(j + offsetⱼ[1][1], 1, ny)]
-    F10 = F[clamp(i + offsetᵢ[1][2], 1, nx), clamp(j + offsetⱼ[1][2], 1, ny)]
-    F20 = F[clamp(i + offsetᵢ[1][3], 1, nx), clamp(j + offsetⱼ[1][3], 1, ny)]
-    F01 = F[clamp(i + offsetᵢ[2][1], 1, nx), clamp(j + offsetⱼ[2][1], 1, ny)]
-    F11 = F[clamp(i + offsetᵢ[2][2], 1, nx), clamp(j + offsetⱼ[2][2], 1, ny)]
-    F21 = F[clamp(i + offsetᵢ[2][3], 1, nx), clamp(j + offsetⱼ[2][3], 1, ny)]
-    # average velocity at pressure nodes
-    F00_av = (F00 + F10) / 2
-    F10_av = (F20 + F10) / 2
-    F01_av = (F01 + F11) / 2
-    F11_av = (F21 + F11) / 2
-
-    # swap is needed in the y dimension
-    # to keep things consistent
-    # due to the indexing convection
-    @inline swap_F(F, ::Val{1}) = F
-    @inline swap_F(F, ::Val{2}) = F[1], F[3], F[2], F[4]
-
-    F_av = swap_F((F00_av, F10_av, F01_av, F11_av), VN)
-
-    return F_av
-end
-
-function interpolate_V_to_P(F, xi_corner, xi_particle, dxi, ::Val{N}, i, j, k) where {N}
-    # this is the dimension we are dealing with
-    # 1 => x
-    # 2 => y
-    # 3 => z
-    VN = Val(N)
-    nx, ny, nz = size(F)
-
-    # +0 or +1 offset to find the pressure corner
-    i += offset_LinP_x(VN, xi_corner, xi_particle, dxi)
-    j += offset_LinP_y(VN, xi_corner, xi_particle, dxi)
-    k += offset_LinP_z(VN, xi_corner, xi_particle, dxi)
-    offsetᵢ, offsetⱼ, offsetₖ = augment_offset(VN)
-
-    # velocity at velocity corners
-    # Clamped indices are valid; redundant bounds checks stall Metal's RK4 shader compilation.
-    F000 = @inbounds F[
-        clamp(i + offsetᵢ[1][1], 1, nx),
-        clamp(j + offsetⱼ[1][1], 1, ny),
-        clamp(k + offsetₖ[1][1], 1, nz),
-    ]
-    F100 = @inbounds F[
-        clamp(i + offsetᵢ[1][2], 1, nx),
-        clamp(j + offsetⱼ[1][2], 1, ny),
-        clamp(k + offsetₖ[1][2], 1, nz),
-    ]
-    F200 = @inbounds F[
-        clamp(i + offsetᵢ[1][3], 1, nx),
-        clamp(j + offsetⱼ[1][3], 1, ny),
-        clamp(k + offsetₖ[1][3], 1, nz),
-    ]
-    F010 = @inbounds F[
-        clamp(i + offsetᵢ[2][1], 1, nx),
-        clamp(j + offsetⱼ[2][1], 1, ny),
-        clamp(k + offsetₖ[2][1], 1, nz),
-    ]
-    F110 = @inbounds F[
-        clamp(i + offsetᵢ[2][2], 1, nx),
-        clamp(j + offsetⱼ[2][2], 1, ny),
-        clamp(k + offsetₖ[2][2], 1, nz),
-    ]
-    F210 = @inbounds F[
-        clamp(i + offsetᵢ[2][3], 1, nx),
-        clamp(j + offsetⱼ[2][3], 1, ny),
-        clamp(k + offsetₖ[2][3], 1, nz),
-    ]
-    F001 = @inbounds F[
-        clamp(i + offsetᵢ[3][1], 1, nx),
-        clamp(j + offsetⱼ[1][1], 1, ny),
-        clamp(k + offsetₖ[3][1], 1, nz),
-    ]
-    F101 = @inbounds F[
-        clamp(i + offsetᵢ[3][2], 1, nx),
-        clamp(j + offsetⱼ[1][2], 1, ny),
-        clamp(k + offsetₖ[3][2], 1, nz),
-    ]
-    F201 = @inbounds F[
-        clamp(i + offsetᵢ[3][3], 1, nx),
-        clamp(j + offsetⱼ[1][3], 1, ny),
-        clamp(k + offsetₖ[3][3], 1, nz),
-    ]
-    F011 = @inbounds F[
-        clamp(i + offsetᵢ[4][1], 1, nx),
-        clamp(j + offsetⱼ[2][1], 1, ny),
-        clamp(k + offsetₖ[4][1], 1, nz),
-    ]
-    F111 = @inbounds F[
-        clamp(i + offsetᵢ[4][2], 1, nx),
-        clamp(j + offsetⱼ[2][2], 1, ny),
-        clamp(k + offsetₖ[4][2], 1, nz),
-    ]
-    F211 = @inbounds F[
-        clamp(i + offsetᵢ[4][3], 1, nx),
-        clamp(j + offsetⱼ[2][3], 1, ny),
-        clamp(k + offsetₖ[4][3], 1, nz),
-    ]
-    # average velocity at pressure nodes
-    F000_av = (F000 + F100) / 2
-    F100_av = (F200 + F100) / 2
-    F010_av = (F010 + F110) / 2
-    F110_av = (F210 + F110) / 2
-    F001_av = (F001 + F101) / 2
-    F101_av = (F201 + F101) / 2
-    F011_av = (F011 + F111) / 2
-    F111_av = (F211 + F111) / 2
-
-    # swap is needed in the y dimension
-    # to keep things consistent
-    # due to the indexing convection
-    @inline swap_F(F, ::Val{1}) = F
-    @inline swap_F(F, ::Val{2}) = F[1], F[3], F[2], F[4], F[5], F[7], F[6], F[8]
-    @inline swap_F(F, ::Val{3}) = F[1], F[5], F[3], F[7], F[2], F[6], F[4], F[8]
-    F_av = swap_F(
-        (F000_av, F100_av, F010_av, F110_av, F001_av, F101_av, F011_av, F111_av), VN
-    )
-
-    return F_av
-end
-
 @inline function offset_LinP(xi_corner, xi_particle, dxi)
     return +(xi_particle > xi_corner + dxi / 2)
-end
-
-for (i, fn) in enumerate((:offset_LinP_x, :offset_LinP_y, :offset_LinP_z))
-    # Val(i) => ith-direction
-    @eval begin
-        @inline function ($fn)(
-                ::Val{$i}, xi_corner::NTuple{N}, xi_particle::NTuple{N}, dxi::NTuple{N}
-            ) where {N}
-            return offset_LinP(xi_corner[$i], xi_particle[$i], dxi[$i])
-        end
-        @inline ($fn)(
-            ::Val{I}, xi_corner::NTuple{N}, xi_particle::NTuple{N}, dxi::NTuple{N}
-        ) where {N, I} = 0
-    end
-end
-
-function augment_offset(::Val{1})
-    offsetᵢ = (-1, 0, 1), (-1, 0, 1), (-1, 0, 1), (-1, 0, 1)
-    offsetⱼ = (0, 0, 0), (1, 1, 1), (0, 0, 0), (1, 1, 1)
-    offsetₖ = (0, 0, 0), (0, 0, 0), (1, 1, 1), (1, 1, 1)
-    return offsetᵢ, offsetⱼ, offsetₖ
-end
-
-@inline function augment_offset(::Val{2})
-    offsetᵢ = (0, 0, 0), (1, 1, 1), (0, 0, 0), (1, 1, 1)
-    offsetⱼ = (-1, 0, 1), (-1, 0, 1), (-1, 0, 1), (-1, 0, 1)
-    offsetₖ = (0, 0, 0), (0, 0, 0), (1, 1, 1), (1, 1, 1)
-
-    return offsetᵢ, offsetⱼ, offsetₖ
-end
-
-@inline function augment_offset(::Val{3})
-    # original
-    offsetᵢ = (0, 0, 0), (0, 0, 0), (1, 1, 1), (1, 1, 1)
-    offsetⱼ = (0, 0, 0), (1, 1, 1), (0, 0, 0), (1, 1, 1)
-    offsetₖ = (-1, 0, 1), (-1, 0, 1), (-1, 0, 1), (-1, 0, 1)
-
-    return offsetᵢ, offsetⱼ, offsetₖ
 end

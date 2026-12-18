@@ -102,6 +102,19 @@ Base.@propagate_inbounds function Base.getindex(x::CachedNodes, i::Int)
     return @inbounds x.grid[i]
 end
 
+Base.first(x::CachedNodes) = first(x.grid)
+Base.last(x::CachedNodes) = last(x.grid)
+Base.step(x::CachedNodes) = step(x.grid)
+
+# On a uniform grid the parent cell follows from one division; the bracket test inside the
+# bisection then confirms it (or moves one cell against rounding), so the result is the same as
+# a search from any seed.
+@inline function find_parent_cell_bisection(px::Number, x::Union{AbstractRange, CachedNodes}, seed)
+    guess = unsafe_trunc(Int, (px - first(x)) / step(x)) + 1
+    n = length(x) - 1
+    return find_parent_cell_bisection(px, x, 1, n, clamp(guess, 1, n))
+end
+
 @inline cache_nodes(grid, _) = grid
 @inline function cache_nodes(grid::LinRange{T}, seed) where {T}
     # clamped entries lie outside `grid` and are never returned

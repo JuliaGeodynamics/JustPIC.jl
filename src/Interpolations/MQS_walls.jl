@@ -52,8 +52,9 @@ end
     ) where {N}
     T = eltype(V[1])
     ncells = ntuple(d -> size(V[d], d) - 1, Val(N))
-    lower = ntuple(d -> p[d] - grid_vi[d][d][1], Val(N))
-    upper = ntuple(d -> grid_vi[d][d][ncells[d] + 1] - p[d], Val(N))
+    # `first` and `last` of a range are stored; indexing a `LinRange` costs a division
+    lower = ntuple(d -> p[d] - first(grid_vi[d][d]), Val(N))
+    upper = ntuple(d -> last(grid_vi[d][d]) - p[d], Val(N))
     high = lower .> upper
     # distance to the closer boundary, in cells
     distance = ntuple(d -> convert(T, (high[d] ? upper[d] : lower[d]) * inv(h[d])), Val(N))
@@ -78,7 +79,7 @@ end
     ) where {N}
     T = eltype(V[1])
     ncells = ntuple(d -> size(V[d], d) - 1, Val(N))
-    inside = ntuple(d -> grid_vi[d][d][1] <= p[d] <= grid_vi[d][d][ncells[d] + 1], Val(N))
+    inside = ntuple(d -> first(grid_vi[d][d]) <= p[d] <= last(grid_vi[d][d]), Val(N))
     if any(ncells .< 3) || !all(inside)
         return interp_velocity2particle_MQS(p, grid_vi, local_limits, dxi, V, idx)
     end
