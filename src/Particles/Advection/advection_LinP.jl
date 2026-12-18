@@ -133,8 +133,8 @@ end
 
     # normalize particle coordinates
     t = normalize_coordinates(p_i, xci, dxi)
-    # the stencil along the component's axis does not fit next to a boundary
-    return if all(1 .< indices .< size(F) .- 1)
+    # linear in the half cell whose outer node along the component's axis lies beyond the boundary
+    return if 1 <= outer(t[N], indices[N]) <= size(F, N)
         LinP(F, xi_vx[N], Fi, t, indices..., Val(N))
     else
         lerp(Fi, t)

@@ -33,6 +33,10 @@ differs only in the weight, $\frac{1}{2} \left(t_x - \frac{1}{2}\right)^2$.
 
 ![LinP velocity interpolation stencil](assets/LinP.png)
 
+The correction needs the node beyond the cell on the particle's side of the cell
+midpoint. Where that node lies beyond the boundary, in the half cell touching it,
+LinP is linear.
+
 ## Modified Quadratic Spline
 
 `advection_MQS!` uses the modified quadratic spline interpolation from

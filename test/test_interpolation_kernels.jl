@@ -712,6 +712,23 @@ end
     end
 end
 
+# LinP is linear only in the half cell whose outer node lies beyond the boundary
+@testset "LinP next to boundaries $(N)D" for N in (2, 3)
+    n = 5
+    F = rand(ntuple(c -> c == 1 ? n + 1 : n + 2, N)...)
+    xv = LinRange(0.0, 1.0, n + 1)
+    xc = LinRange(-0.1, 1.1, n + 2)
+    xi = ntuple(d -> d == 1 ? xv : xc, N)
+    di = ntuple(d -> step(xi[d]), N)
+    lin(p) = JustPIC.interp_velocity2particle(p, xi, di, F, ntuple(_ -> 2, N))
+    linp(p) = JustPIC.interp_velocity2particle_LinP(p, xi, di, F, Val(1), ntuple(_ -> 2, N))
+    q = ntuple(d -> 0.5, N)
+    @test linp(Base.setindex(q, 0.05, 1)) ≈ lin(Base.setindex(q, 0.05, 1))
+    @test linp(Base.setindex(q, 0.95, 1)) ≈ lin(Base.setindex(q, 0.95, 1))
+    @test !(linp(Base.setindex(q, 0.15, 1)) ≈ lin(Base.setindex(q, 0.15, 1)))
+    @test !(linp(Base.setindex(q, 0.85, 1)) ≈ lin(Base.setindex(q, 0.85, 1)))
+end
+
 function flip_test_particles(::Val{D}) where {D}
     n = 5
     xv = LinRange(FT(0), FT(1), n)
