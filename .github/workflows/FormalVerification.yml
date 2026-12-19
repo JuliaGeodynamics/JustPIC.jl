@@ -31,7 +31,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bubblewrap
       - name: Fetch locked dependencies and proof cache
-        run: lake exe cache get Mathlib.Algebra.BigOperators.Field Mathlib.Algebra.BigOperators.Fin Mathlib.Algebra.BigOperators.Group.Finset.Piecewise Mathlib.Algebra.BigOperators.Ring.List Mathlib.Algebra.Module.Basic Mathlib.Algebra.Order.BigOperators.Group.List Mathlib.Algebra.Order.Field.Basic Mathlib.Algebra.Order.Round Mathlib.Data.Fin.VecNotation Mathlib.Data.Finset.Card Mathlib.Data.Finset.Lattice.Fold Mathlib.Data.Fintype.Prod Mathlib.Data.Multiset.AddSub Mathlib.Order.Basic Mathlib.Tactic.Abel Mathlib.Tactic.FieldSimp Mathlib.Tactic.Linarith Mathlib.Tactic.Module Mathlib.Tactic.NormNum Mathlib.Tactic.Ring
+        run: lake exe cache get Mathlib.Algebra.BigOperators.Field Mathlib.Algebra.BigOperators.Fin Mathlib.Algebra.BigOperators.Group.Finset.Piecewise Mathlib.Algebra.BigOperators.Ring.List Mathlib.Algebra.Module.Basic Mathlib.Algebra.Order.BigOperators.Group.List Mathlib.Algebra.Order.Field.Basic Mathlib.Algebra.Order.Round Mathlib.Analysis.Calculus.Deriv.Add Mathlib.Analysis.Calculus.Deriv.Inv Mathlib.Analysis.Calculus.Deriv.Mul Mathlib.Analysis.Calculus.Deriv.Pow Mathlib.Analysis.SpecialFunctions.Sqrt Mathlib.Data.Fin.VecNotation Mathlib.Data.Finset.Card Mathlib.Data.Finset.Lattice.Fold Mathlib.Data.Fintype.Prod Mathlib.Data.Multiset.AddSub Mathlib.Order.Basic Mathlib.Tactic.Abel Mathlib.Tactic.FieldSimp Mathlib.Tactic.Linarith Mathlib.Tactic.LinearCombination Mathlib.Tactic.Module Mathlib.Tactic.NormNum Mathlib.Tactic.Ring
       - name: Build proofs
         run: lake build
       - name: Replay proofs and reject nonstandard axioms

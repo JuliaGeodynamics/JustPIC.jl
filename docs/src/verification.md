@@ -17,7 +17,7 @@ dimensions.
 | Interpolation | `lerp` (`src/Interpolations/ndlerp.jl`) | Weights are nonnegative and sum to one; corners, constants and affine fields are reproduced; values stay within the corner bounds |
 | Movement scheduling | `ColorAxis`, `color_cell` | Every cell is scheduled exactly once; cells of one color are far enough apart that their destinations never overlap, also across periodic seams |
 | Particle accounting | `move_particles!` | After a move, remaining particles + domain exits + capacity losses = particles before, with no duplicates; the driver loops terminate |
-| Velocity reconstruction | LinP and MQS | Affine velocity fields are reproduced exactly on uniform and refined grids; MQS is continuous across cell faces |
+| Velocity reconstruction | LinP and MQS | Affine velocity fields are reproduced exactly on uniform and refined grids; MQS is continuous across cell faces. On uniform grids, and on refined grids with `advection_MQS!`, MQS is divergence-free if the grid velocity is; next to walls this is proved for the interpolation weights, not for the selection of nodes |
 | Phase ratios | `accumulate_weight`, `support_inverse`, `bilinear_weight` | Phase fractions are nonnegative and sum to one wherever particles contribute |
 | Cell lookup and time integration | `find_parent_cell_bisection`, `advect_particle`, `wrap_coordinate` | The cell search returns the cell that contains a point; RK2 and RK4 follow their Butcher tableaus and meet the order conditions for orders 2 and 4; a periodic wrap stays in `[xmin, xmax)` |
 | Marker chains | coloring, smoothing, column fit, MPI ownership | Concurrent launches touch disjoint columns; smoothing and the vertex fit reproduce straight chains; each column is owned by exactly one rank |

@@ -42,6 +42,7 @@ export centroid2particle!, centroid2particle_flip!
 include("Interpolations/ndlerp.jl")
 
 include("Interpolations/MQS.jl")
+include("Interpolations/MQS_walls.jl")
 
 include("Physics/subgrid_diffusion.jl")
 export SubgridDiffusionCellArrays, subgrid_diffusion!, subgrid_diffusion_centroid!

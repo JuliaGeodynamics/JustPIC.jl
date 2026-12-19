@@ -44,7 +44,7 @@ end
         periodicity,
         domain_limits;
         backtracking::Bool = false
-    ) where {N, F <: Function}
+    ) where {N, F}
 
     # interpolate velocity to current location
     vp0 = interpolation_fn(p0, grid_vi, local_limits, dxi, V, I)

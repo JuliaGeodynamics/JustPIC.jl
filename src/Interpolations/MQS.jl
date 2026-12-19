@@ -25,26 +25,28 @@ end
 
 # Edge from node `i` to `i + 1`, corrected with the three nodes nearest the particle. Neighboring
 # cells use the same triplet at their shared node, so edges are continuous across faces.
-@inline function corrected_edge(s, t, vm, v0, v1, v2, x, i)
+@inline outer(t, i) = ifelse(t < oftype(t, 0.5), i - 1, i + 2)
+
+@inline function corrected_edge(s, t, vo, v0, v1, x, i)
     d2 = if t < oftype(t, 0.5)
-        second_difference(vm, v0, v1, x, i)
+        second_difference(vo, v0, v1, x, i)
     else
-        second_difference(v0, v1, v2, x, i + 1)
+        second_difference(v0, v1, vo, x, i + 1)
     end
     return lerp((v0, v1), (t,)) + correction_weight(s, t) * d2
 end
 
 # 2D stencil, x
 @inline function corrected_lerp(s, F, x, v::NTuple{4}, t::NTuple{2}, i, j, ::Val{1})
-    bot = corrected_edge(s, t[1], F[i - 1, j], v[1], v[2], F[i + 2, j], x, i)
-    top = corrected_edge(s, t[1], F[i - 1, j + 1], v[3], v[4], F[i + 2, j + 1], x, i)
+    bot = corrected_edge(s, t[1], F[outer(t[1], i), j], v[1], v[2], x, i)
+    top = corrected_edge(s, t[1], F[outer(t[1], i), j + 1], v[3], v[4], x, i)
     return lerp((bot, top), (t[2],))
 end
 
 # 2D stencil, y
 @inline function corrected_lerp(s, F, x, v::NTuple{4}, t::NTuple{2}, i, j, ::Val{2})
-    left = corrected_edge(s, t[2], F[i, j - 1], v[1], v[3], F[i, j + 2], x, j)
-    right = corrected_edge(s, t[2], F[i + 1, j - 1], v[2], v[4], F[i + 1, j + 2], x, j)
+    left = corrected_edge(s, t[2], F[i, outer(t[2], j)], v[1], v[3], x, j)
+    right = corrected_edge(s, t[2], F[i + 1, outer(t[2], j)], v[2], v[4], x, j)
     return lerp((left, right), (t[1],))
 end
 
@@ -66,21 +68,21 @@ end
 
 # 3D stencil, x on plane `k`
 @inline function corrected_lerp(s, F, x, v::NTuple{4}, t::NTuple{2}, i, j, k, ::Val{1})
-    bot = corrected_edge(s, t[1], F[i - 1, j, k], v[1], v[2], F[i + 2, j, k], x, i)
-    top = corrected_edge(s, t[1], F[i - 1, j + 1, k], v[3], v[4], F[i + 2, j + 1, k], x, i)
+    bot = corrected_edge(s, t[1], F[outer(t[1], i), j, k], v[1], v[2], x, i)
+    top = corrected_edge(s, t[1], F[outer(t[1], i), j + 1, k], v[3], v[4], x, i)
     return lerp((bot, top), (t[2],))
 end
 
 # 3D stencil, y on plane `k`
 @inline function corrected_lerp(s, F, x, v::NTuple{4}, t::NTuple{2}, i, j, k, ::Val{2})
-    left = corrected_edge(s, t[2], F[i, j - 1, k], v[1], v[3], F[i, j + 2, k], x, j)
-    right = corrected_edge(s, t[2], F[i + 1, j - 1, k], v[2], v[4], F[i + 1, j + 2, k], x, j)
+    left = corrected_edge(s, t[2], F[i, outer(t[2], j), k], v[1], v[3], x, j)
+    right = corrected_edge(s, t[2], F[i + 1, outer(t[2], j), k], v[2], v[4], x, j)
     return lerp((left, right), (t[1],))
 end
 
 # 3D stencil, z on plane `j`, with `v` and `t` in (x, z) order
 @inline function corrected_lerp(s, F, x, v::NTuple{4}, t::NTuple{2}, i, j, k, ::Val{3})
-    left = corrected_edge(s, t[2], F[i, j, k - 1], v[1], v[3], F[i, j, k + 2], x, k)
-    right = corrected_edge(s, t[2], F[i + 1, j, k - 1], v[2], v[4], F[i + 1, j, k + 2], x, k)
+    left = corrected_edge(s, t[2], F[i, j, outer(t[2], k)], v[1], v[3], x, k)
+    right = corrected_edge(s, t[2], F[i + 1, j, outer(t[2], k)], v[2], v[4], x, k)
     return lerp((left, right), (t[1],))
 end
