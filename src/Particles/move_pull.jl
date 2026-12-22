@@ -102,16 +102,14 @@ end
         c = SLOT_STAY
         if !doskip(index, ip, I...)
             pᵢ = cache_particle(coords, ip, I)
-            new_cell = ntuple(d -> move_cell_index(pᵢ[d], grid[d], I[d], bounds[d]), Val(N))
-            if new_cell != I
-                offset = new_cell .- I
-                c = if !indomain(pᵢ, domain_limits)
-                    SLOT_OUT
-                elseif any(x -> abs(x) > 1, offset)
-                    SLOT_FAR
-                else
-                    offset_code(offset)
-                end
+            c = if !indomain(pᵢ, domain_limits)
+                SLOT_OUT
+            else
+                cell = ntuple(d -> move_cell_index(pᵢ[d], grid[d], I[d], bounds[d]), Val(N))
+                offset = interior_cell(cell, size(index)) .- I
+                all(iszero, offset) ? SLOT_STAY : any(x -> abs(x) > 1, offset) ? SLOT_FAR : offset_code(offset)
+            end
+            if c != SLOT_STAY
                 anymoving = true
                 anyfar |= c == SLOT_FAR
                 mask |= c > 0 ? code_bit(c) : ifelse(c == SLOT_OUT, OUT_BIT, zero(UInt32))

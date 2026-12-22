@@ -571,6 +571,10 @@ include(joinpath(@__DIR__, "helpers_move_particles.jl"))
     @testset "clean removes out-of-cell particles without compaction" begin
         check_clean_particles(particles, fields)
     end
+
+    @testset "particles beyond a rounded wall node stay in the wall cell" begin
+        check_particles_at_rounded_walls(backend, FT, Val(2))
+    end
 end
 
 include(joinpath(@__DIR__, "helpers_move_jumps.jl"))

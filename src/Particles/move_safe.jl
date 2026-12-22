@@ -201,6 +201,16 @@ end
 @inline containing_cell(p::NTuple{N}, grid, I) where {N} =
     ntuple(i -> half_open_cell(p[i], grid[i], I[i]), Val(N))
 
+# A particle inside the domain belongs to an interior cell `2:ni[i] - 1`. The vertex grid
+# extended with ghost nodes can place a wall node a rounding error inside the domain, which
+# puts the particles between that node and the wall into a ghost cell, where advection never
+# reaches them.
+@inline interior_cell(cell::NTuple{N, Integer}, ni::NTuple{N, Integer}) where {N} =
+    ntuple(i -> clamp(cell[i], 2, ni[i] - 1), Val(N))
+
+# Cell of a particle inside the domain
+@inline particle_cell(p, grid, I, ni) = interior_cell(containing_cell(p, grid, I), ni)
+
 function move_kernel!(
         coords,
         grid,
@@ -219,18 +229,17 @@ function move_kernel!(
         doskip(index, ip, idx...) && continue
         pᵢ = cache_particle(coords, ip, idx)
 
-        new_cell = containing_cell(pᵢ, grid, idx)
-        new_cell == idx && continue
-
-        # particle went of of the domain, get rid of it
-        domain_check = !(indomain(pᵢ, domain_limits))
-        if domain_check
+        # particle went out of the domain, get rid of it
+        if !indomain(pᵢ, domain_limits)
             CAI.@index index[ip, idx...] = false
             empty_particle!(coords, ip, idx)
             empty_particle!(args, ip, idx)
             progress = true
+            continue
         end
-        domain_check && continue
+
+        new_cell = particle_cell(pᵢ, grid, idx, size(index))
+        new_cell == idx && continue
 
         # too far for the cells swept concurrently: leave it for a wider sweep
         jumpᵢ = cell_jump(new_cell, idx, size(index), bound.periodicity)
@@ -241,7 +250,7 @@ function move_kernel!(
 
         # check whether there's empty space in parent cell
         free_idx = find_free_memory(index, new_cell...)
-        if iszero(free_idx) && !bound.drop && !settled(coords, grid, index, new_cell)
+        if iszero(free_idx) && !bound.drop && !settled(coords, grid, index, new_cell, domain_limits)
             jump = max.(jump, jumpᵢ)
             full = true
             continue
@@ -274,12 +283,16 @@ end
 
 # A full cell whose particles all lie inside it stays full for the rest of `move_particles!`.
 # The destination of a swept cell is never swept concurrently, so reading it is race free.
-@inline function settled(coords, grid, index, I)
+@inline function settled(coords, grid, index, I, domain_limits)
     for ip in cellaxes(index)
-        containing_cell(cache_particle(coords, ip, I), grid, I) == I || return false
+        resides(cache_particle(coords, ip, I), grid, I, size(index), domain_limits) || return false
     end
     return true
 end
+
+# Whether `move_particles!` keeps the particle at `p` in cell `I`
+@inline resides(p, grid, I, ni, domain_limits) =
+    indomain(p, domain_limits) && particle_cell(p, grid, I, ni) == I
 
 # Raise the shared maximum `x[i]` to `value`. The values are shared by all threads: update each
 # at most once per cell, skipping zero local values without reading the shared counter.
@@ -431,9 +444,10 @@ end
 """
     clean_particles!(particles, grid, args)
 
-Remove active particles that no longer lie in their stored cell and keep
-particle-associated fields in `args` consistent with the particle storage
-layout. This routine does not compact the remaining slots.
+Remove active particles that no longer lie in their stored cell, or that lie
+outside the domain, and keep particle-associated fields in `args` consistent with
+the particle storage layout. A particle is kept exactly where `move_particles!`
+would keep it. This routine does not compact the remaining slots.
 
 This is typically used after particle deletion or reinjection to compact each
 cell's active particle block.
@@ -442,17 +456,18 @@ function clean_particles!(particles::Particles, grid, args)
     check_particle_fields(particles, args)
     (; coords, index) = particles
     ni = size(index)
-    launch!(ka_backend(index), _clean!, ni, coords, grid, index, args)
+    domain_limits = physical_domain_limits(particles)
+    launch!(ka_backend(index), _clean!, ni, coords, grid, index, args, domain_limits)
     return nothing
 end
 
-@kernel function _clean!(particle_coords, grid, index, args)
+@kernel function _clean!(particle_coords, grid, index, args, domain_limits)
     I = @index(Global, NTuple)
-    clean_kernel!(particle_coords, grid, index, args, I...)
+    clean_kernel!(particle_coords, grid, index, args, domain_limits, I...)
 end
 
 function clean_kernel!(
-        particle_coords, grid, index, args, cell_indices::Vararg{Int, N}
+        particle_coords, grid, index, args, domain_limits, cell_indices::Vararg{Int, N}
     ) where {N}
     # iterate over particles in child cell
     for ip in cellaxes(index)
@@ -460,7 +475,7 @@ function clean_kernel!(
 
         if CAI.@index index[ip, cell_indices...] # true if memory allocation is filled with a particle
             # same membership rule as `move_particles!`, so particles it keeps are not removed here
-            if containing_cell(pᵢ, grid, cell_indices) != cell_indices
+            if !resides(pᵢ, grid, cell_indices, size(index), domain_limits)
                 # remove particle from child cell
                 CAI.@index index[ip, cell_indices...] = false
                 empty_particle!(particle_coords, ip, cell_indices)

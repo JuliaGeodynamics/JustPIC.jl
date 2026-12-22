@@ -400,3 +400,76 @@ function check_particles_on_cell_faces(particles, fields)
     @test all(CAI.@index(particles.index[slot, f...]) for slot in 1:max_xcell)
     return nothing
 end
+
+# Particles of the unit box with `n` uniform cells per side
+function unit_box_particles(backend, ::Type{T}, n, ::Val{N}) where {T, N}
+    h = one(T) / n
+    xv, xg = LinRange(zero(T), one(T), n + 1), LinRange(-h / 2, 1 + h / 2, n + 2)
+    return init_particles(backend, 2^N, 2^N, 1, ntuple(c -> ntuple(d -> d == c ? xv : xg, N), N)...)
+end
+
+# Grids of the unit box whose ghost-extended vertex range `particles.xvi` places a wall node a
+# rounding error inside (`inward`) or outside the domain, as `(n, side)` with side 1 for the
+# lower wall and 2 for the upper one: the first such `n` for each side, if any.
+function rounded_wall_grids(backend, ::Type{T}, inward) where {T}
+    found = Tuple{Int, Int}[]
+    for side in 1:2
+        n = findfirst(3:200) do n
+            x = Array(unit_box_particles(backend, T, n, Val(2)).xvi[1])
+            node = side == 1 ? x[2] : x[end - 1]
+            wall = side == 1 ? zero(T) : one(T)
+            side == 1 ? (node > wall) == inward && node != wall : (node < wall) == inward && node != wall
+        end
+        isnothing(n) || push!(found, (n + 2, side))
+    end
+    return found
+end
+
+# A particle inside the domain but beyond a wall node shifted inwards stays in its interior wall
+# cell through `move_particles!`, the sweep of `move_particles!`, and `clean_particles!`. A particle
+# outside the domain but within a wall cell widened by a node shifted outwards is removed.
+function check_particles_at_rounded_walls(backend, ::Type{T}, ::Val{N}) where {T, N}
+    dev = TA(backend)
+    for inward in (true, false)
+        grids = rounded_wall_grids(backend, T, inward)
+        # Float32 and Float64 both have such grids for n ≤ 200, in each direction
+        @test !isempty(grids)
+        for (n, side) in grids, d in 1:N
+            particles = unit_box_particles(backend, T, n, Val(N))
+            fields = init_cell_arrays(particles, Val(1))
+            x, xci = Array(particles.xvi[d]), Array.(particles.xci)
+            node = side == 1 ? x[2] : x[end - 1]
+            # inward: between the node and the wall; outward: the wall itself (upper; the domain
+            # is half-open) or between the wall and the node (lower)
+            xd = side == 2 ? (inward ? prevfloat(one(T)) : one(T)) : node / 2
+            cell = ntuple(i -> i == d ? (side == 1 ? 2 : n + 1) : 2 + n ÷ 2, Val(N))
+            position = ntuple(i -> i == d ? xd : xci[i][cell[i]], Val(N))
+            sweep!(p) = JustPIC.sweep_cells!(
+                p, p.xvi, fields, JustPIC.physical_domain_limits(p),
+                ntuple(_ -> false, Val(N)), ntuple(_ -> 1, Val(N)), false,
+            )
+            operations = (
+                "move_particles!" => p -> move_particles!(p, fields),
+                "sweep" => sweep!,
+                "clean_particles!" => p -> clean_particles!(p, p.xvi, fields),
+            )
+            for (name, op!) in operations
+                label = "$name, n = $n, node $(inward ? "inside" : "outside") the $(side == 1 ? "lower" : "upper") wall of axis $d"
+                @testset "$label" begin
+                    clear_particles!(particles, fields)
+                    JustPIC.launch!(
+                        JustPIC.ka_backend(particles.index), place_particles_kernel!, 1,
+                        particles.index, particles.coords, fields,
+                        ntuple(i -> dev([cell[i]]), Val(N)), dev([1]),
+                        ntuple(i -> dev([position[i]]), Val(N)), dev(T[1]),
+                    )
+                    op!(particles)
+                    @test count(Array(particles.index.data)) == inward
+                    index_h = to_cpu(particles.index)
+                    @test CAI.@index(index_h[1, cell...]) == inward
+                end
+            end
+        end
+    end
+    return nothing
+end
