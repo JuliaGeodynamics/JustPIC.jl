@@ -19,6 +19,7 @@ helpers and provides a searchable index of everything.
 | Velocity reconstruction schemes | [Velocity interpolation](velocity_interpolation.md) |
 | Marker-chain surface tracking | [Marker chain](marker_chain.md) |
 | Marker-surface (3D free surface) tracking | [Marker surface](marker_surface.md) |
+| Particles in a cubed-sphere shell | [Cubed-sphere shells](cubed_sphere.md) |
 | Checkpointing and restart | [I/O](IO.md) |
 | Argument checks and failure behavior | [Input validation](validation.md) |
 | Supported dimension, backend, precision, and grid combinations | [Support matrix](support_matrix.md) |
