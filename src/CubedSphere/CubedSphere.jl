@@ -18,76 +18,9 @@
 # neighbouring panels, the crossing particles that land in it; then every panel deletes its crossing particles. A cell
 # writes only to itself, so no atomics are needed (the counters excepted).
 
-"""
-    CubedSphereFrames(n, e1, e2)
-    CubedSphereFrames(T = Float64)
-
-The frames of the six panels of a cubed sphere: the panel centre direction `n[p]` and the directions `e1[p]`,
-`e2[p]` of its logical coordinates `a` and `b`. Each is a 6-tuple of `SVector{3}`. The default frames are, in
-order, the panels +x, +y, −x, −y, +z, −z:
-
-| panel | n | e1 | e2 |
-|---|---|---|---|
-| 1 | +x | +y | +z |
-| 2 | +y | −x | +z |
-| 3 | −x | −y | +z |
-| 4 | −y | +x | +z |
-| 5 | +z | +x | +y |
-| 6 | −z | +y | +x |
-"""
-struct CubedSphereFrames{T}
-    n::NTuple{6, SVector{3, T}}
-    e1::NTuple{6, SVector{3, T}}
-    e2::NTuple{6, SVector{3, T}}
-end
-
-function CubedSphereFrames(::Type{T} = Float64) where {T}
-    v(x, y, z) = SVector{3, T}(x, y, z)
-    n = (v(1, 0, 0), v(0, 1, 0), v(-1, 0, 0), v(0, -1, 0), v(0, 0, 1), v(0, 0, -1))
-    e1 = (v(0, 1, 0), v(-1, 0, 0), v(0, -1, 0), v(1, 0, 0), v(1, 0, 0), v(0, 1, 0))
-    e2 = (v(0, 0, 1), v(0, 0, 1), v(0, 0, 1), v(0, 0, 1), v(0, 1, 0), v(1, 0, 0))
-    return CubedSphereFrames{T}(n, e1, e2)
-end
-
-Base.convert(::Type{CubedSphereFrames{T}}, F::CubedSphereFrames) where {T} =
-    CubedSphereFrames{T}(map(x -> SVector{3, T}(x), F.n), map(x -> SVector{3, T}(x), F.e1), map(x -> SVector{3, T}(x), F.e2))
-
+# The panel geometry (`CubedSphereFrames`, `cubedsphere_direction`, `cubedsphere_locate`) is GridGeometryUtils';
+# JustPIC re-exports it.
 @inline _dot3(x, y) = x[1] * y[1] + x[2] * y[2] + x[3] * y[3]
-
-"""
-    cubedsphere_direction(frames, p, a, b) -> SVector{3}
-
-Unit direction of the point with logical coordinates `(a, b)` of panel `p` (any `a`, `b` with |2a − 1|, |2b − 1| < 2).
-"""
-@inline function cubedsphere_direction(F::CubedSphereFrames, p::Integer, a::T, b::T) where {T}
-    q = T(π) / 4
-    t1 = tan((2 * a - 1) * q)
-    t2 = tan((2 * b - 1) * q)
-    d = F.n[p] + t1 * F.e1[p] + t2 * F.e2[p]
-    return d / sqrt(d[1] * d[1] + d[2] * d[2] + d[3] * d[3])
-end
-
-"""
-    cubedsphere_locate(frames, d) -> (p, a, b)
-
-The panel `p` that contains the direction `d` (the largest n[p] ⋅ d, the first panel on a tie) and the logical
-coordinates `(a, b)` ∈ [0, 1]² of `d` on it. `d` need not be normalised.
-"""
-@inline function cubedsphere_locate(F::CubedSphereFrames, d::SVector{3, T}) where {T}
-    p = 1
-    c = _dot3(F.n[1], d)
-    for k in 2:6
-        ck = _dot3(F.n[k], d)
-        if ck > c
-            c = ck
-            p = k
-        end
-    end
-    q = T(π) / 2
-    a = atan(_dot3(F.e1[p], d) / c) / q + T(0.5)
-    b = atan(_dot3(F.e2[p], d) / c) / q + T(0.5)
-    return p, clamp(a, zero(T), one(T)), clamp(b, zero(T), one(T))
-end
 
 """
     cubedsphere_velocity_grids(nr, n; halo = 2, T = Float64) -> (grid_vs, grid_va, grid_vb)

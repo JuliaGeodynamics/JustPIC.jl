@@ -55,6 +55,8 @@ If `crossed > moved + dropped`, the time step was too large.
 
 ## Panel geometry
 
+The panel maps are defined in [GridGeometryUtils.jl](https://github.com/albert-de-montserrat/GridGeometryUtils.jl) and re-exported by JustPIC.
+
 ```@docs
 CubedSphereFrames
 cubedsphere_direction
