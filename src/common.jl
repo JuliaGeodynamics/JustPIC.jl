@@ -77,6 +77,10 @@ export inject_particles!, inject_particles_phase!, clean_particles!
 include("Particles/forced_injection.jl")
 export force_injection!
 
+include("CubedSphere/CubedSphere.jl")
+export CubedSphereFrames, CubedSphereParticles, init_cubedsphere_particles, cubedsphere_velocity_grids
+export cubedsphere_direction, cubedsphere_locate, exchange_crossers!
+
 ## MARKER CHAIN RELATED FILES
 
 include("MarkerChain/init.jl")

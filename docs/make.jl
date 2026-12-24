@@ -28,6 +28,7 @@ makedocs(;
         "Particle fields" => "particle_fields.md",
         "Marker chain" => "marker_chain.md",
         "Marker surface" => "marker_surface.md",
+        "Cubed-sphere shells" => "cubed_sphere.md",
         "Examples" => [
             "field_advection2D.md",
             "field_advection2D_MPI.md",
