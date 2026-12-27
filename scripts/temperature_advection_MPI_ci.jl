@@ -16,7 +16,7 @@ else
 end
 
 # using GLMakie
-using ImplicitGlobalGrid
+using HaloGrids: HaloGrids
 import MPI
 
 # Analytical flow solution
@@ -41,28 +41,30 @@ function main()
     nxcell, max_xcell, min_xcell = 24, 40, 1
     n = parse(Int, get(ENV, "JUSTPIC_MPI_CI_N", "64"))
     nx = ny = n - 1
-    me, dims, = init_global_grid(
-        n - 1, n - 1, 1;
-        init_MPI = MPI.Initialized() ? false : true,
-        select_device = false,
-        periodx = 1,
-        periody = 1,
-    )
+    MPI.Initialized() || MPI.Init()
+    topo = HaloGrids.topology((0, 0); periods = (true, true))
+    me, dims = topo.rank, topo.dims
+    gbase = HaloGrids.grid(topo, (nx, ny); origin_on_vertex = true)
+    fbase = HaloGrids.field(zeros(nx, ny))
     Lx = Ly = 1.0
-    dxi = dx, dy = Lx / (nx_g() - 1), Ly / (ny_g() - 1)
-    # Local grids are anchored at the first interior point: with periodic boundaries,
-    # x_g/y_g wrap the halo coordinates into [0, L), so the endpoints of a boundary
-    # rank do not lie on one contiguous local grid.
+    dxi = dx, dy = Lx / (HaloGrids.nglobal(gbase, fbase, 1) - 1), Ly / (HaloGrids.nglobal(gbase, fbase, 2) - 1)
+    # nodal arrays are one node larger than the base grid: 3 shared lines, origin shifted by -dx/2
+    gnode = HaloGrids.grid(topo, (n, n); origin = (-dx / 2, -dy / 2), origin_on_vertex = true)
+    fnode = HaloGrids.field(zeros(n, n); overlaps = (3, 3))
+    # halo of the particle cell arrays: one ghost cell per side, 4 shared lines
+    halo = HaloGrids.grid(topo, (nx + 2, ny + 2))
+    # Local grids are anchored at the first interior point so that the endpoints of a
+    # boundary rank lie on one contiguous local grid.
     local_range(x2, d, len) = LinRange(x2 - d, x2 + (len - 2) * d, len)
     # nodal vertices
     xvi = xv, yv = let
         dummy = zeros(n, n)
-        local_range(x_g(2, dx, dummy), dx, n), local_range(y_g(2, dy, dummy), dy, n)
+        local_range(HaloGrids.x_g(2, dx, gnode, fnode), dx, n), local_range(HaloGrids.y_g(2, dy, gnode, fnode), dy, n)
     end
     # nodal centers
     xci = xc, yc = let
         dummy = zeros(nx, ny)
-        local_range(x_g(2, dx, dummy), dx, nx), local_range(y_g(2, dy, dummy), dy, ny)
+        local_range(HaloGrids.x_g(2, dx, gbase, fbase), dx, nx), local_range(HaloGrids.y_g(2, dy, gbase, fbase), dy, ny)
     end
 
     # staggered grid for the velocity components
@@ -100,20 +102,20 @@ function main()
         advection!(particles, RungeKutta2(), V, dt)
 
         # update halos
-        update_cell_halo!(particles.coords..., particle_args..., particles.index)
+        update_cell_halo!(halo, particles.coords..., particle_args..., particles.index)
         # shuffle particles
         move_particles!(particles, particle_args)
         inject_particles!(particles, ())
         grid2particle!(pT, T, particles)
-        update_cell_halo!(particles.coords..., particle_args..., particles.index)
+        update_cell_halo!(halo, particles.coords..., particle_args..., particles.index)
         # interpolate T from particle to grid
         particle2grid!(T, pT, particles)
 
         @views T_nohalo .= T[2:(end - 1), 2:(end - 1)]
         all(isfinite, Array(T_nohalo)) || error("Non-finite reconstructed field on rank $me")
-        gather!(Array(T_nohalo), T_v)
+        HaloGrids.gather!(Array(T_nohalo), T_v, topo)
     end
-    return finalize_global_grid()
+    return nothing
 
 end
 

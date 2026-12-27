@@ -86,7 +86,7 @@ function advect_surface_topo!(surf::MarkerSurface, dt)
     periodic_2 = surf.periodic_2
     dt = convert(eltype(topo), dt)
 
-    _surface_collective_failure(!all(isfinite, topo)) &&
+    _surface_collective_failure(surf.halo, !all(isfinite, topo)) &&
         throw(ArgumentError("MarkerSurface topography must be finite before advection"))
 
     # Save old topography; the advection stencil reads from `topo0` and writes into
@@ -100,7 +100,7 @@ function advect_surface_topo!(surf::MarkerSurface, dt)
         topo, valid, topo0, xv, yv, vx, vy, vz, dt, nx1, ny1, periodic_1, periodic_2
     )
 
-    if _surface_collective_failure(!all(valid))
+    if _surface_collective_failure(surf.halo, !all(valid))
         # Nodes that did find a containing triangle have already been written, so
         # roll the whole surface back: a caller retrying with a smaller time step
         # must start from the same topography on every rank.
@@ -115,18 +115,6 @@ function advect_surface_topo!(surf::MarkerSurface, dt)
     _enforce_periodic_seam!(topo, periodic_1, periodic_2)
 
     return nothing
-end
-
-"""
-    _surface_collective_failure(local_failure)
-
-Reduce a local failure flag over the global grid so every rank takes the same
-branch. Without the reduction a rank-local failure would throw on one rank only
-and deadlock the others in the next collective.
-"""
-@inline function _surface_collective_failure(local_failure)
-    ImplicitGlobalGrid.grid_is_initialized() || return local_failure
-    return MPI.Allreduce(local_failure, |, ImplicitGlobalGrid.global_grid().comm)
 end
 
 """

@@ -82,26 +82,27 @@ The periodic figures below translate a Gaussian bump with a uniform `Vx = 0.2` f
 
 ![Advected periodic surface](assets/uplifted_surface_periodic.png)
 
-## Multi-GPU / MPI (ImplicitGlobalGrid)
+## Multi-GPU / MPI (HaloGrids)
 
-The marker surface works with [ImplicitGlobalGrid.jl](https://github.com/eth-cscs/ImplicitGlobalGrid.jl)
+The marker surface works with [HaloGrids.jl](https://github.com/albert-de-montserrat/HaloGrids.jl)
 domain decomposition, including full 3D (x, y and z) decomposition. Build the
-surface from the **local** (rank) vertex coordinates; when a global grid is
-active, `advect_marker_surface!` and maximum-angle smoothing automatically
-exchange the topography's x/y halo between neighboring ranks
-(`ImplicitGlobalGrid.update_halo!`). When the grid is
+surface from the **local** (rank) vertex coordinates and pass a [`SurfaceHalo`](@ref)
+built with [`surface_halo`](@ref); `advect_marker_surface!` and maximum-angle
+smoothing then automatically exchange the topography's x/y halo between
+neighboring ranks. When the grid is
 decomposed in z, the surface velocity is additionally combined across each
 z-column so every node is interpolated from the rank whose slab contains the
 surface elevation — no user action required.
 
 ```julia
-me, dims, nprocs = init_global_grid(nx, ny, nz; periodx = 1, periody = 1)
+topo = HaloGrids.topology((0, 0, 0); periods = (true, true, false))
+halo = surface_halo(topo, (nx + 1, ny + 1))   # collective over topo.comm
 
 # local vertex coordinates of this rank
-xv = [x_g(i, dx, Vx) for i in 1:(nx + 1)]
-yv = [y_g(j, dy, Vy) for j in 1:(ny + 1)]
+xv = [(i - 1 + topo.coords[1] * (nx - 2)) * dx for i in 1:(nx + 1)]
+yv = [(j - 1 + topo.coords[2] * (ny - 2)) * dy for j in 1:(ny + 1)]
 
-surf = init_marker_surface(backend, xv, yv, initial_elevation)
+surf = init_marker_surface(backend, xv, yv, initial_elevation; halo)
 
 for _ in 1:nt
     advect_marker_surface!(surf, V, grid_vxi, dt)   # halo exchange included
@@ -110,7 +111,7 @@ end
 
 Notes:
 
-- Under MPI, set periodicity through `init_global_grid` (`periodx`/`periody`)
+- Under MPI, set periodicity through the `HaloGrids` topology (`periods`)
   and leave `periodic_1`/`periodic_2` of the surface as `false` — the local
   flags wrap within the rank-local array and are only meant for single-device
   runs.
@@ -125,9 +126,8 @@ Notes:
 - Under z-decomposition, `interpolate_velocity_to_surface_vertices!` performs a
   few small `Allreduce`s per call over each z-column, directly on the device
   velocity arrays (no host staging). On GPU this requires GPU-aware MPI —
-  the same `IGG_CUDAAWARE_MPI=1` / `IGG_ROCMAWARE_MPI=1` setup
-  `ImplicitGlobalGrid` already uses for its halo exchange. Grids decomposed only
-  in x/y have no such requirement.
+  a GPU-aware MPI build. Grids decomposed only
+  in x/y have no such requirement (their halos are staged through host memory).
 
 ## API
 
@@ -141,5 +141,7 @@ advect_surface_topo!
 advect_marker_surface!
 smooth_surface_max_angle!
 update_surface_halo!
+surface_halo
+SurfaceHalo
 compute_rock_fraction!(ratios, surf::MarkerSurface, xvi, dxi)
 ```

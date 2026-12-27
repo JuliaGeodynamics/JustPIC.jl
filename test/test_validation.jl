@@ -9,6 +9,7 @@ elseif BACKEND_NAME == "Metal"
 end
 
 using JustPIC, Test
+using MPI, HaloGrids
 import KernelAbstractions: CPU
 
 const backend = @static if BACKEND_NAME == "AMDGPU"
@@ -237,9 +238,12 @@ end
     @test Array(markers.coords[2]) == FT[0, 0]
 end
 
-@testset "update_cell_halo! requires ImplicitGlobalGrid" begin
+@testset "update_cell_halo! checks the grid size" begin
+    MPI.Initialized() || MPI.Init()
     particles = test_particles()
-    @test_throws "requires an ImplicitGlobalGrid" update_cell_halo!(particles.coords...)
+    topo = HaloGrids.topology(ntuple(_ -> 1, ndims(particles.index)); periods = ntuple(_ -> false, ndims(particles.index)))
+    halo = HaloGrids.grid(topo, size(particles.index) .+ 1)
+    @test_throws DimensionMismatch update_cell_halo!(halo, particles.coords...)
 end
 
 @testset "FLIP argument checks" begin

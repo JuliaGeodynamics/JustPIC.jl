@@ -96,7 +96,7 @@ end
 # Both advection wrappers finish by rebuilding the markers and refreshing old state.
 function finish_markerchain_step!(chain, target_mean)
     isnothing(target_mean) ||
-        (chain.h_vertices .-= _global_mean_height(chain.h_vertices, chain.cell_vertices) - target_mean)
+        (chain.h_vertices .-= _global_mean_height(chain.halo, chain.h_vertices, chain.cell_vertices) - target_mean)
     reconstruct_chain_from_vertices!(chain)
     foreach((dst, src) -> copyto!(dst.data, src.data), chain.coords0, chain.coords)
     copyto!(chain.h_vertices0, chain.h_vertices)
@@ -188,10 +188,10 @@ With `periodic_1 = true` the two end vertices are one interior vertex of a surfa
 repeats in x: it is smoothed with its neighbours across the seam and written to both ends.
 """
 function smooth_slopes!(chain::MarkerChain, max_angle::Real; periodic_1::Bool = false)
-    _check_periodic_chain(periodic_1)
+    _check_periodic_chain(chain.halo, periodic_1)
     smooth_slopes!(chain.h_vertices, chain.cell_vertices, max_angle; periodic_1)
     # the end vertices of a rank are left unsmoothed; take them from their owners
-    _update_chain_halo!(chain.h_vertices)
+    _update_chain_halo!(chain.halo, chain.h_vertices)
     return nothing
 end
 

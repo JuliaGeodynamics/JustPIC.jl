@@ -1,6 +1,6 @@
 """
     init_marker_surface(::Type{backend}, xv, yv, initial_elevation;
-                        periodic_1=false, periodic_2=false)
+                        periodic_1=false, periodic_2=false, halo=nothing)
 
 Create a `MarkerSurface` that tracks a 3D free surface on the grid defined by
 vertex coordinates `xv` and `yv`.
@@ -15,6 +15,7 @@ staggered-grid corner nodes.
 - `yv`      : 1D array/range of y-coordinates of grid vertices (length `ny+1`)
 - `initial_elevation` : scalar or 2D array `(nx+1)×(ny+1)` of initial z-elevations
 - `periodic_1`, `periodic_2` : periodic boundary conditions in x and y (default `false`)
+- `halo` : [`SurfaceHalo`](@ref) from [`surface_halo`](@ref) for MPI runs (default `nothing`, serial)
 
 # Returns
 A `MarkerSurface` instance with topography initialised to `initial_elevation`.
@@ -23,6 +24,7 @@ function init_marker_surface(
         ::Type{backend}, xv, yv, initial_elevation;
         periodic_1::Bool = false,
         periodic_2::Bool = false,
+        halo::Union{Nothing, SurfaceHalo} = nothing,
     ) where {backend}
 
     _validate_surface_coordinates("xv", xv)
@@ -63,7 +65,7 @@ function init_marker_surface(
         topo, topo0,
         vx, vy, vz,
         xv_arr, yv_arr,
-        periodic_1, periodic_2,
+        periodic_1, periodic_2, halo,
     )
 end
 
@@ -93,43 +95,44 @@ function compute_avg_topo(surf::MarkerSurface)
     nx1, ny1 = size(surf.topo)
     i_end = surf.periodic_1 ? nx1 - 1 : nx1
     j_end = surf.periodic_2 ? ny1 - 1 : ny1
-    if !ImplicitGlobalGrid.grid_is_initialized()
+    halo = surf.halo
+    if isnothing(halo)
         topo = @view surf.topo[1:i_end, 1:j_end]
         return sum(topo) / length(topo)
     end
 
-    gg = ImplicitGlobalGrid.global_grid()
-    owned_x = _owned_surface_extent(nx1, 1, gg)
-    owned_y = _owned_surface_extent(ny1, 2, gg)
-    _surface_collective_failure(owned_x < 1 || owned_y < 1) &&
-        throw(ArgumentError("MarkerSurface local size is incompatible with the ImplicitGlobalGrid overlap"))
+    topology = halo.topology
+    owned_x = _owned_surface_extent(nx1, 1, halo)
+    owned_y = _owned_surface_extent(ny1, 2, halo)
+    _surface_collective_failure(halo, owned_x < 1 || owned_y < 1) &&
+        throw(ArgumentError("MarkerSurface local size is incompatible with the rank overlap"))
     i_end = min(i_end, owned_x)
     j_end = min(j_end, owned_y)
-    owns_z_column = gg.coords[3] == 0
+    owns_z_column = topology.coords[3] == 0
     topo = @view surf.topo[1:i_end, 1:j_end]
     local_sum = owns_z_column ? sum(topo) : zero(eltype(surf.topo))
     local_count = owns_z_column ? length(topo) : 0
-    total = MPI.Allreduce(local_sum, +, gg.comm)
-    count = MPI.Allreduce(local_count, +, gg.comm)
+    total = MPI.Allreduce(local_sum, +, topology.comm)
+    count = MPI.Allreduce(local_count, +, topology.comm)
     count > 0 || throw(ArgumentError("MarkerSurface has no owned topography nodes"))
     return total / count
 end
 
 """
-    _owned_surface_extent(n, dim, gg)
+    _owned_surface_extent(n, dim, halo)
 
 Number of leading nodes along `dim` that this rank owns exclusively, out of the
-`n` local ones: the trailing `gg.overlaps[dim]` lines are shared with the next
+`n` local ones: the trailing `halo.overlaps[dim]` lines are shared with the next
 rank and belong to it, so global reductions count them once.
 
 A local size smaller than the overlap yields a result below one. The caller must
 reduce that condition across the ranks before raising it: only some ranks see it,
 and an unreduced throw would leave the rest blocked in the next collective.
 """
-@inline function _owned_surface_extent(n, dim, gg)
-    gg.coords[dim] == gg.dims[dim] - 1 && return n
-    overlap = gg.overlaps[dim] + n - gg.nxyz[dim]
-    return n - overlap
+@inline function _owned_surface_extent(n, dim, halo)
+    topology = halo.topology
+    topology.coords[dim] == topology.dims[dim] - 1 && return n
+    return n - halo.overlaps[dim]
 end
 
 """

@@ -107,6 +107,7 @@ function Metal.MtlArray(::Type{T}, chain::JustPIC.MarkerChain) where {T <: Numbe
         MtlArray(Bool, index),
         max_xcell,
         min_xcell,
+        chain.halo,
     )
 end
 
@@ -168,13 +169,10 @@ Metal.MtlArray(phase_ratios::JustPIC.PhaseRatios{MetalBackend}) = phase_ratios
 # Halo exchange
 # ---------------------------------------------------------------------------
 
-# ImplicitGlobalGrid has no Metal support: it treats an `MtlArray` as a host
-# array and copies its halos element-wise (scalar indexing). Stage through host
-# memory instead.
-function JustPIC._update_surface_halo!(fields::MtlArray...)
-    JustPIC.ImplicitGlobalGrid.grid_is_initialized() || return nothing
+# HaloGrids has no Metal support. Stage the surface halo through host memory.
+function JustPIC._surface_exchange!(grid, overlaps, fields::MtlArray...)
     host = Array.(fields)
-    JustPIC.ImplicitGlobalGrid.update_halo!(host...; dims = (1, 2))
+    JustPIC._surface_exchange!(grid, overlaps, host...)
     foreach(copyto!, fields, host)
     return nothing
 end

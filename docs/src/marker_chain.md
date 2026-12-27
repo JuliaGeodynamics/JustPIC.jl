@@ -137,16 +137,25 @@ first cells, weighted by their widths on refined grids.
 
 The lower-level `semilagrangian_advection!` and `smooth_slopes!` also accept
 `periodic_1 = true`. Lagrangian marker-chain advection does not support this option.
-The whole x period must be on one rank; decomposition along x is rejected. When
-using ImplicitGlobalGrid, keep its x direction nonperiodic (`periodx = 0`): the
+The whole x period must be on one rank; decomposition along x is rejected. Under
+MPI, keep the x direction of the `HaloGrids` topology nonperiodic: the
 marker-chain option handles this local wrap independently of MPI halos.
 
-## Multi-GPU / MPI (ImplicitGlobalGrid)
+## Multi-GPU / MPI (HaloGrids)
 
-The semi-Lagrangian update works with [ImplicitGlobalGrid.jl](https://github.com/eth-cscs/ImplicitGlobalGrid.jl)
+The semi-Lagrangian update works with [HaloGrids.jl](https://github.com/albert-de-montserrat/HaloGrids.jl)
 domain decomposition of a 2D grid in x, y or both. Build the chain from the **local**
-(rank) vertex coordinates and pass the local velocity grids; the velocity must have
-current halos. When a global grid is active, `semilagrangian_advection_markerchain!`
+(rank) vertex coordinates, pass a [`ChainHalo`](@ref) built with [`chain_halo`](@ref),
+and pass the local velocity grids; the velocity must have current halos.
+Neighboring ranks share two cells along each decomposed direction.
+
+```julia
+topo = HaloGrids.topology((0, 0))   # x must not be periodic
+halo = chain_halo(topo)              # collective over topo.comm
+chain = init_markerchain(backend, nxcell, min_xcell, max_xcell, xv, h0; halo)
+```
+
+For such a chain, `semilagrangian_advection_markerchain!`
 
 - combines the advected vertices across each y-column, so every vertex moves with the
   velocity of the rank whose slab holds it,
@@ -166,11 +175,10 @@ Limitations:
   raises otherwise. Only the end point is checked, not the intermediate Runge-Kutta
   stages. At the bottom and top of the global domain the update behaves as in serial.
 - The chain must lie inside the global domain; the update raises otherwise.
-- The x direction must not be periodic, and every decomposed direction must use the
-  default overlap of 2.
+- The x direction must not be periodic, and every decomposed direction must overlap
+  by two cells.
 - The y-column combination runs `Allreduce`s on the device arrays; on GPU this requires
-  GPU-aware MPI (`IGG_CUDAAWARE_MPI=1` / `IGG_ROCMAWARE_MPI=1`). Only the CPU path is
-  tested.
+  GPU-aware MPI. Only the CPU path is tested.
 
 ## Resampling and topography
 
@@ -312,4 +320,6 @@ resample!
 compute_topography_vertex!
 compute_rock_fraction!(ratios, chain::MarkerChain, xvi, dxi)
 interpolate_velocity_to_markerchain!
+chain_halo
+ChainHalo
 ```

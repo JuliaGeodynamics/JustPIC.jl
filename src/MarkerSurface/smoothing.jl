@@ -41,8 +41,7 @@ function smooth_surface_max_angle!(surf::MarkerSurface, max_slope_angle::Real)
         cell_topo, steep, topo, xv, yv, tan_max
     )
 
-    _update_surface_halo!(cell_topo)
-    _update_surface_halo!(steep)
+    _update_surface_cell_halo!(surf.halo, cell_topo, steep)
 
     # Step 2: smooth nodal topography (no-op per node when no neighbours are marked)
     launch!(

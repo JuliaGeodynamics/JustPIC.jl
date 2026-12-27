@@ -96,7 +96,7 @@ throw if there is any.
 
 ## MPI and ghost layout
 
-- `update_cell_halo!` requires an initialized ImplicitGlobalGrid.
+- `update_cell_halo!` requires the `HaloGrids.Grid` to match the `CellArray` grid size.
 - Passive markers do not support MPI runs with more than one rank.
 - Grid fields follow the ghost-node layout described in [Grid layouts](grid_layouts.md).
 

@@ -9,6 +9,7 @@ elseif BACKEND_NAME == "Metal"
 end
 
 using JustPIC, Test, StaticArrays
+using MPI, HaloGrids
 import CellArraysIndexing as CAI
 import KernelAbstractions: CPU
 
@@ -137,7 +138,10 @@ end
     @test all(extrema(phase_ratio_sums(phase_ratios.Vx)) .≈ 1)
     @test all(extrema(phase_ratio_sums(phase_ratios.Vy)) .≈ 1)
 
-    @test applicable(update_cell_halo!, particles.coords..., phases, particles.index)
+    MPI.Initialized() || MPI.Init()
+    topo = HaloGrids.topology((1, 1); periods = (false, false))
+    halo = HaloGrids.grid(topo, size(particles.index))
+    @test applicable(update_cell_halo!, halo, particles.coords..., phases, particles.index)
 end
 
 @testset "CellArrays - 3D" begin
